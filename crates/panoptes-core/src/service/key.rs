@@ -2,11 +2,21 @@ const PANOPTES_PREFIX: &str = "panoptes:";
 
 /// The key of a Panoptes session. It is known before the harness starts, so
 /// every event the session sends carries it.
+///
+/// ```
+/// # use panoptes_core::service::panoptes_key;
+/// assert_eq!(panoptes_key(42), "panoptes:42");
+/// ```
 pub fn panoptes_key(id: i64) -> String {
     format!("{PANOPTES_PREFIX}{id}")
 }
 
 /// The key of a harness conversation that no lane has adopted.
+///
+/// ```
+/// # use panoptes_core::service::harness_key;
+/// assert_eq!(harness_key("pi", "abc123"), "pi:abc123");
+/// ```
 pub fn harness_key(harness: &str, id: &str) -> String {
     format!("{harness}:{id}")
 }
