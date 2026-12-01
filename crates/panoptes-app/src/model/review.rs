@@ -95,8 +95,20 @@ pub enum ReviewToggle {
     Nothing,
 }
 
-pub fn review_toggle(open: bool, showing: Option<i64>, lane_id: Option<i64>) -> ReviewToggle {
-    match (lane_id, open, showing) {
+/// The review pane's state, and the lane the caller is asking about. Both lane
+/// ids are `Option<i64>`, so they travel by name rather than by position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ReviewRequest {
+    /// A review is on screen.
+    pub open: bool,
+    /// The lane that review belongs to.
+    pub showing: Option<i64>,
+    /// The lane a click or the focused session refers to.
+    pub lane: Option<i64>,
+}
+
+pub fn review_toggle(request: ReviewRequest) -> ReviewToggle {
+    match (request.lane, request.open, request.showing) {
         (Some(lane_id), true, Some(showing)) if showing == lane_id => ReviewToggle::Close,
         (Some(lane_id), _, _) => ReviewToggle::Open(lane_id),
         // A lane that no longer exists, or a session without one: the open
@@ -106,10 +118,10 @@ pub fn review_toggle(open: bool, showing: Option<i64>, lane_id: Option<i64>) -> 
     }
 }
 
-/// Whether the review on screen belongs to `lane_id`, which is what makes a
-/// pane's review button look active.
-pub fn review_shown(open: bool, showing: Option<i64>, lane_id: Option<i64>) -> bool {
-    open && lane_id.is_some() && showing == lane_id
+/// Whether the review on screen belongs to `request.lane`, which is what makes
+/// a pane's review button look active.
+pub fn review_shown(request: ReviewRequest) -> bool {
+    request.open && request.lane.is_some() && request.showing == request.lane
 }
 
 /// What the workspace does with the review when the active session moves to
@@ -122,11 +134,11 @@ pub enum FollowLane {
     Close,
 }
 
-pub fn follow_lane(open: bool, showing: Option<i64>, lane_id: Option<i64>) -> FollowLane {
-    if !open || showing == lane_id {
+pub fn follow_lane(request: ReviewRequest) -> FollowLane {
+    if !request.open || request.showing == request.lane {
         return FollowLane::Leave;
     }
-    match lane_id {
+    match request.lane {
         Some(lane_id) => FollowLane::Open(lane_id),
         None => FollowLane::Close,
     }
@@ -551,37 +563,77 @@ mod tests {
         }
     }
 
+    /// The pane's state when a click lands: open, on which lane, and for which
+    /// lane.
+    fn request(open: bool, showing: Option<i64>, lane: Option<i64>) -> ReviewRequest {
+        ReviewRequest {
+            open,
+            showing,
+            lane,
+        }
+    }
+
     #[test]
     fn the_review_toggle_switches_lanes_before_it_closes() {
         // Closed, a lane's button opens that lane.
-        assert_eq!(review_toggle(false, None, Some(7)), ReviewToggle::Open(7));
+        assert_eq!(
+            review_toggle(request(false, None, Some(7))),
+            ReviewToggle::Open(7)
+        );
         // Open on this lane, it closes.
-        assert_eq!(review_toggle(true, Some(7), Some(7)), ReviewToggle::Close);
+        assert_eq!(
+            review_toggle(request(true, Some(7), Some(7))),
+            ReviewToggle::Close
+        );
         // Open on another lane, it switches rather than closing: this is the
         // split-pane case where the second pane's button used to close A's.
-        assert_eq!(review_toggle(true, Some(8), Some(7)), ReviewToggle::Open(7));
+        assert_eq!(
+            review_toggle(request(true, Some(8), Some(7))),
+            ReviewToggle::Open(7)
+        );
         // No lane to review: a stale open flag closes instead of opening an
         // empty pane, and a closed review stays shut.
-        assert_eq!(review_toggle(true, Some(7), None), ReviewToggle::Close);
-        assert_eq!(review_toggle(true, None, None), ReviewToggle::Close);
-        assert_eq!(review_toggle(false, None, None), ReviewToggle::Nothing);
-        assert_eq!(review_toggle(false, Some(7), None), ReviewToggle::Close);
+        assert_eq!(
+            review_toggle(request(true, Some(7), None)),
+            ReviewToggle::Close
+        );
+        assert_eq!(
+            review_toggle(request(true, None, None)),
+            ReviewToggle::Close
+        );
+        assert_eq!(
+            review_toggle(request(false, None, None)),
+            ReviewToggle::Nothing
+        );
+        assert_eq!(
+            review_toggle(request(false, Some(7), None)),
+            ReviewToggle::Close
+        );
     }
 
     #[test]
     fn a_review_button_is_active_only_for_the_lane_on_screen() {
-        assert!(review_shown(true, Some(7), Some(7)));
-        assert!(!review_shown(true, Some(8), Some(7)));
-        assert!(!review_shown(false, Some(7), Some(7)));
-        assert!(!review_shown(true, Some(7), None));
+        assert!(review_shown(request(true, Some(7), Some(7))));
+        assert!(!review_shown(request(true, Some(8), Some(7))));
+        assert!(!review_shown(request(false, Some(7), Some(7))));
+        assert!(!review_shown(request(true, Some(7), None)));
     }
 
     #[test]
     fn the_review_follows_the_focused_lane() {
-        assert_eq!(follow_lane(false, None, Some(7)), FollowLane::Leave);
-        assert_eq!(follow_lane(true, Some(7), Some(7)), FollowLane::Leave);
-        assert_eq!(follow_lane(true, Some(8), Some(7)), FollowLane::Open(7));
-        assert_eq!(follow_lane(true, Some(7), None), FollowLane::Close);
+        assert_eq!(
+            follow_lane(request(false, None, Some(7))),
+            FollowLane::Leave
+        );
+        assert_eq!(
+            follow_lane(request(true, Some(7), Some(7))),
+            FollowLane::Leave
+        );
+        assert_eq!(
+            follow_lane(request(true, Some(8), Some(7))),
+            FollowLane::Open(7)
+        );
+        assert_eq!(follow_lane(request(true, Some(7), None)), FollowLane::Close);
     }
 
     #[test]

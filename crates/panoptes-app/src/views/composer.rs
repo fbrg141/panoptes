@@ -19,10 +19,10 @@ use crate::ds::{
     option_toggle, panel,
 };
 use crate::model::composer::{
-    EnterKey, EscapeKey, LaneRequest, Query, available_commands, command_at, compose_prompt,
-    context_label, continue_list, enter_key, escape_key, insert_command, insert_mention,
-    lane_request, match_commands, match_files, mention_at, mention_label, next_level,
-    restore_unsent, segments,
+    EnterInput, EnterKey, EscapeInput, EscapeKey, LaneRequest, Query, available_commands,
+    command_at, compose_prompt, context_label, continue_list, enter_key, escape_key,
+    insert_command, insert_mention, lane_request, match_commands, match_files, mention_at,
+    mention_label, next_level, restore_unsent, segments,
 };
 use crate::model::picker::{
     chip_model_groups, session_thinking_groups, short_model_id, shortcut_model_groups,
@@ -689,7 +689,13 @@ impl Render for Composer {
             .capture_action(move |action: &Enter, window, cx| {
                 let _ = on_enter.update(cx, |this, cx| {
                     let focused = this.field_focused(window, cx);
-                    match enter_key(focused, action.shift, action.secondary, rows) {
+                    let keys = EnterInput {
+                        field_focused: focused,
+                        shift: action.shift,
+                        secondary: action.secondary,
+                        list_rows: rows,
+                    };
+                    match enter_key(keys) {
                         EnterKey::PassOn => {}
                         EnterKey::ContinueList => {
                             let text = this.text(cx);
@@ -751,7 +757,11 @@ impl Render for Composer {
             })
             .capture_action(move |_: &Escape, window, cx| {
                 let _ = on_escape.update(cx, |this, cx| {
-                    match escape_key(this.field_focused(window, cx), rows, busy) {
+                    match escape_key(EscapeInput {
+                        field_focused: this.field_focused(window, cx),
+                        list_rows: rows,
+                        busy,
+                    }) {
                         EscapeKey::PassOn => {}
                         EscapeKey::CloseList => {
                             cx.stop_propagation();
