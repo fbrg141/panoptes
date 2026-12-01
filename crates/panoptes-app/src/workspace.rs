@@ -326,7 +326,12 @@ impl Workspace {
             if let Some(key) = &active {
                 self.ui.update(cx, |ui, cx| ui.show_session(key, None, cx));
             }
-            match review::follow_lane(self.ui.read(cx).review_open, current_review, next_lane) {
+            let request = review::ReviewRequest {
+                open: self.ui.read(cx).review_open,
+                showing: current_review,
+                lane: next_lane,
+            };
+            match review::follow_lane(request) {
                 review::FollowLane::Leave => {}
                 review::FollowLane::Open(lane_id) => self
                     .store

@@ -6,7 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use panoptes_harness::{Answer, Approval, Question, QuestionKind, SessionStatus};
 
-use crate::ds::{Button, RADIUS_MD, RADIUS_SM, Type as _, input_frame, status_pill};
+use crate::ds::{Button, FieldState, RADIUS_MD, RADIUS_SM, Type as _, input_frame, status_pill};
 use crate::model::format::now_ms;
 use crate::store::AppStore;
 use crate::theme::Palette;
@@ -166,10 +166,16 @@ pub fn question_card(
     let field_element = field.map(|field| {
         let focused = field.focused(window, cx);
         match field {
-            QuestionField::Line(state) => input_frame(focused, false, p)
-                .mt(px(12.))
-                .child(Input::new(state).appearance(false).t_body().px(px(0.)))
-                .into_any_element(),
+            QuestionField::Line(state) => input_frame(
+                FieldState {
+                    focused,
+                    error: false,
+                },
+                p,
+            )
+            .mt(px(12.))
+            .child(Input::new(state).appearance(false).t_body().px(px(0.)))
+            .into_any_element(),
             QuestionField::Text(state) => div()
                 .mt(px(12.))
                 .rounded(px(RADIUS_SM))

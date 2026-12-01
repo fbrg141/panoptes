@@ -12,7 +12,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::ds::{CONTROL, CONTROL_LG, CONTROL_SM, RADIUS_SM, Type as _, icon, kbd, panel};
-use crate::model::picker::{PickerGroup, filter_picker, initial_pick, pickable, settle_pick};
+use crate::model::picker::{
+    PickState, PickerGroup, filter_picker, initial_pick, pickable, settle_pick,
+};
 use crate::theme::Palette;
 use crate::zoom::px;
 
@@ -85,7 +87,12 @@ impl PickerState {
     pub fn settle(&mut self, groups: &[PickerGroup], cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().to_string();
         let visible = filter_picker(groups, &query);
-        let picked = settle_pick(self.open, self.picked, self.moved, &visible);
+        let state = PickState {
+            open: self.open,
+            picked: self.picked,
+            moved: self.moved,
+        };
+        let picked = settle_pick(state, &visible);
         if picked != self.picked {
             self.picked = picked;
             self.scroll.scroll_to_item(picked);

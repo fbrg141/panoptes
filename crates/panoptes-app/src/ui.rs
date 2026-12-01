@@ -209,7 +209,11 @@ pub fn toggle_review(
             .find(|review| review.visible)
             .map(|review| review.lane_id),
     );
-    match review::review_toggle(open, showing, lane_id) {
+    match review::review_toggle(review::ReviewRequest {
+        open,
+        showing,
+        lane: lane_id,
+    }) {
         review::ReviewToggle::Open(lane_id) => {
             ui.update(cx, |ui, cx| {
                 ui.review_open = true;

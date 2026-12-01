@@ -15,6 +15,9 @@ rust-version = "1.89"
 license = "MIT"
 authors = ["Uros Dimitrijevic"]
 repository = "https://github.com/fbrg141/panoptes"
+# Panoptes is an application, not a published library: `cargo publish` must
+# not be able to upload a crate that only makes sense as part of this binary.
+publish = false
 
 [workspace.dependencies]
 anyhow = "1"

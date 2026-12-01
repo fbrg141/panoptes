@@ -179,13 +179,25 @@ pub fn shortcut_model_groups(
     Some(chip_model_groups(models, current, preferences))
 }
 
+/// A picker list's state when its rows arrive or change. Named fields, so the
+/// highlight cannot be passed where the moved flag belongs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PickState {
+    /// The list is open.
+    pub open: bool,
+    /// The highlighted row.
+    pub picked: usize,
+    /// The user has moved the highlight, so it no longer follows the current one.
+    pub moved: bool,
+}
+
 /// The highlight after a list's rows arrive or change while it is open:
 /// until the user moves it (`moved`, by arrow, pointer or typing), it follows
 /// the current item, so a reload that adds or reorders rows never leaves it
 /// on another one. A closed list, an empty one or a moved highlight is kept.
-pub fn settle_pick(open: bool, picked: usize, moved: bool, groups: &[PickerGroup]) -> usize {
-    if !open || moved || pickable(groups).is_empty() {
-        picked
+pub fn settle_pick(state: PickState, groups: &[PickerGroup]) -> usize {
+    if !state.open || state.moved || pickable(groups).is_empty() {
+        state.picked
     } else {
         initial_pick(groups)
     }
@@ -361,14 +373,24 @@ mod tests {
 
     /// A list opened while its models load lands on the current model when
     /// they arrive, and a reload that adds a row above it keeps it there.
+    /// The highlight follows the current model, keeping its position when the
+    /// user has moved it.
+    fn pick(open: bool, picked: usize, moved: bool) -> PickState {
+        PickState {
+            open,
+            picked,
+            moved,
+        }
+    }
+
     #[test]
     fn the_highlight_follows_the_current_model_until_moved() {
         let prefs = preferences(&[], &[]);
         let empty = chip_model_groups(&[], "a/2", &prefs);
-        assert_eq!(settle_pick(true, 0, false, &empty), 0);
+        assert_eq!(settle_pick(pick(true, 0, false), &empty), 0);
         let models = [model("a/1", "One", "a"), model("a/2", "Two", "a")];
         let groups = chip_model_groups(&models, "a/2", &prefs);
-        let picked = settle_pick(true, 0, false, &groups);
+        let picked = settle_pick(pick(true, 0, false), &groups);
         assert_eq!(pickable(&groups)[picked].id, "a/2");
         let reloaded = [
             model("a/0", "Zero", "a"),
@@ -376,10 +398,10 @@ mod tests {
             models[1].clone(),
         ];
         let groups = chip_model_groups(&reloaded, "a/2", &prefs);
-        let picked = settle_pick(true, picked, false, &groups);
+        let picked = settle_pick(pick(true, picked, false), &groups);
         assert_eq!(pickable(&groups)[picked].id, "a/2");
-        assert_eq!(settle_pick(true, 0, true, &groups), 0);
-        assert_eq!(settle_pick(false, 0, false, &groups), 0);
+        assert_eq!(settle_pick(pick(true, 0, true), &groups), 0);
+        assert_eq!(settle_pick(pick(false, 0, false), &groups), 0);
     }
 
     fn model(id: &str, name: &str, provider: &str) -> ModelInfo {

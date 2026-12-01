@@ -900,8 +900,16 @@ pub fn field_label(text: impl Into<SharedString>, p: &Palette) -> Div {
     div().t_label().text_color(p.ink_muted).child(text.into())
 }
 
+/// How a field looks: whether it has the focus, and whether it is showing an
+/// error. Named fields, so neither flag can be passed for the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FieldState {
+    pub focused: bool,
+    pub error: bool,
+}
+
 /// The bordered box an input sits in.
-pub fn input_frame(focused: bool, error: bool, p: &Palette) -> Div {
+pub fn input_frame(state: FieldState, p: &Palette) -> Div {
     div()
         .flex()
         .items_center()
@@ -910,9 +918,9 @@ pub fn input_frame(focused: bool, error: bool, p: &Palette) -> Div {
         .px(px(8.))
         .bg(p.surface_raised)
         .border_1()
-        .border_color(if error {
+        .border_color(if state.error {
             p.error
-        } else if focused {
+        } else if state.focused {
             p.focus
         } else {
             p.line_strong
@@ -937,9 +945,15 @@ pub fn text_field(
         .min_w_0()
         .child(field_label(label, p))
         .child(
-            input_frame(focused, failed, p)
-                .h(px(CONTROL))
-                .child(div().flex_1().min_w_0().child(field)),
+            input_frame(
+                FieldState {
+                    focused,
+                    error: failed,
+                },
+                p,
+            )
+            .h(px(CONTROL))
+            .child(div().flex_1().min_w_0().child(field)),
         )
         .children(message.map(|message| {
             h_flex_gap(4.)

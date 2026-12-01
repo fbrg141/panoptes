@@ -18,6 +18,7 @@ use super::format::plural;
 /// What clicking a project opens: the session in its main-checkout lane.
 /// A project has at most one active lane whose worktree is the repository
 /// itself (the service refuses a second); without one the click folds.
+#[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)] // `Session` is what the click opens.
 pub enum ProjectOpen {
     /// Nothing yet: start the first session in the lane.

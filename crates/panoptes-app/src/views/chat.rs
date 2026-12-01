@@ -241,15 +241,15 @@ impl ChatPane {
         });
         // The button is active only for the review that is on screen: another
         // pane's lane has its own review.
-        let review_open = crate::model::review::review_shown(
-            self.ui.read(cx).review_open,
-            state
+        let review_open = crate::model::review::review_shown(crate::model::review::ReviewRequest {
+            open: self.ui.read(cx).review_open,
+            showing: state
                 .reviews
                 .values()
                 .find(|review| review.visible)
                 .map(|review| review.lane_id),
-            review_lane,
-        );
+            lane: review_lane,
+        });
         let renamable = session.is_some_and(|s| s.id.is_some());
         let title: SharedString = session
             .map(|s| s.title.clone())

@@ -432,15 +432,40 @@ pub enum EscapeKey {
     StopRun,
 }
 
+/// What Enter depends on. Named fields rather than four positional
+/// arguments, so no caller can pass Shift where the secondary modifier goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnterInput {
+    /// The draft field has the focus.
+    pub field_focused: bool,
+    /// Shift was held.
+    pub shift: bool,
+    /// The platform's secondary modifier (Option) was held.
+    pub secondary: bool,
+    /// Rows in the mention or command list; 0 when it is closed.
+    pub list_rows: usize,
+}
+
+/// What Escape depends on. Named fields for the same reason as [`EnterInput`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EscapeInput {
+    /// The draft field has the focus.
+    pub field_focused: bool,
+    /// Rows in the mention or command list; 0 when it is closed.
+    pub list_rows: usize,
+    /// The agent is running, so Escape may stop it.
+    pub busy: bool,
+}
+
 /// The composer's keys act only while its text field has the focus. Its
 /// model and thinking menus are drawn inside it, and their Enter and Escape
 /// must reach them rather than send the draft or stop the run.
-pub fn enter_key(field_focused: bool, shift: bool, secondary: bool, rows: usize) -> EnterKey {
-    if !field_focused {
+pub fn enter_key(input: EnterInput) -> EnterKey {
+    if !input.field_focused {
         EnterKey::PassOn
-    } else if shift {
+    } else if input.shift {
         EnterKey::ContinueList
-    } else if rows > 0 && !secondary {
+    } else if input.list_rows > 0 && !input.secondary {
         EnterKey::Pick
     } else {
         EnterKey::Submit
@@ -448,12 +473,12 @@ pub fn enter_key(field_focused: bool, shift: bool, secondary: bool, rows: usize)
 }
 
 /// See [`enter_key`] for why the field must have the focus.
-pub fn escape_key(field_focused: bool, rows: usize, busy: bool) -> EscapeKey {
-    if !field_focused {
+pub fn escape_key(input: EscapeInput) -> EscapeKey {
+    if !input.field_focused {
         EscapeKey::PassOn
-    } else if rows > 0 {
+    } else if input.list_rows > 0 {
         EscapeKey::CloseList
-    } else if busy {
+    } else if input.busy {
         EscapeKey::StopRun
     } else {
         EscapeKey::PassOn
@@ -467,24 +492,54 @@ mod tests {
 
     /// A menu opened from the composer (⌘M's model list) keeps Enter and
     /// Escape: they neither send the draft nor stop a run.
+    /// Enter and Escape while the draft field has the focus.
+    fn enter(shift: bool, secondary: bool, list_rows: usize) -> EnterKey {
+        enter_key(EnterInput {
+            field_focused: true,
+            shift,
+            secondary,
+            list_rows,
+        })
+    }
+
+    fn escape(list_rows: usize, busy: bool) -> EscapeKey {
+        escape_key(EscapeInput {
+            field_focused: true,
+            list_rows,
+            busy,
+        })
+    }
+
     #[test]
     fn keys_reach_a_menu_that_has_the_focus() {
-        for (shift, secondary, rows) in [(false, false, 0), (false, true, 0), (true, false, 3)] {
-            assert_eq!(enter_key(false, shift, secondary, rows), EnterKey::PassOn);
+        for (shift, secondary, list_rows) in [(false, false, 0), (false, true, 0), (true, false, 3)]
+        {
+            let input = EnterInput {
+                field_focused: false,
+                shift,
+                secondary,
+                list_rows,
+            };
+            assert_eq!(enter_key(input), EnterKey::PassOn);
         }
-        assert_eq!(escape_key(false, 0, true), EscapeKey::PassOn);
-        assert_eq!(escape_key(false, 3, false), EscapeKey::PassOn);
+        let unfocused = |list_rows, busy| EscapeInput {
+            field_focused: false,
+            list_rows,
+            busy,
+        };
+        assert_eq!(escape_key(unfocused(0, true)), EscapeKey::PassOn);
+        assert_eq!(escape_key(unfocused(3, false)), EscapeKey::PassOn);
     }
 
     #[test]
     fn keys_in_the_field_pick_submit_close_or_stop() {
-        assert_eq!(enter_key(true, true, false, 3), EnterKey::ContinueList);
-        assert_eq!(enter_key(true, false, false, 3), EnterKey::Pick);
-        assert_eq!(enter_key(true, false, true, 3), EnterKey::Submit);
-        assert_eq!(enter_key(true, false, false, 0), EnterKey::Submit);
-        assert_eq!(escape_key(true, 3, true), EscapeKey::CloseList);
-        assert_eq!(escape_key(true, 0, true), EscapeKey::StopRun);
-        assert_eq!(escape_key(true, 0, false), EscapeKey::PassOn);
+        assert_eq!(enter(true, false, 3), EnterKey::ContinueList);
+        assert_eq!(enter(false, false, 3), EnterKey::Pick);
+        assert_eq!(enter(false, true, 3), EnterKey::Submit);
+        assert_eq!(enter(false, false, 0), EnterKey::Submit);
+        assert_eq!(escape(3, true), EscapeKey::CloseList);
+        assert_eq!(escape(0, true), EscapeKey::StopRun);
+        assert_eq!(escape(0, false), EscapeKey::PassOn);
     }
 
     fn q(start: usize, query: &str) -> Option<Query> {
