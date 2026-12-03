@@ -241,6 +241,34 @@ A section is a kind's name, `command` is the command line and `directory` is
 where to run it, relative to the repository root. A missing, empty or malformed
 file changes nothing.
 
+### Undo records
+
+Undoing a turn, or rewinding to an earlier one, records what it changed in
+`turn_undos` (schema v15): one row per turn and worktree, grouped so a rewind
+of several turns stays one act. A row holds the tree its turn started from,
+the ref that keeps that tree, the tree the undo itself left, whether the work
+has been put back and when. Rows hold no prompt or file content; a rewind's
+`why` is the short reason its agent gave.
+
+```text
+TurnUndo
+├── group id, lane, turn and project
+├── undo | rewind, and a rewind's reason
+├── pre-tree and the ref holding it, result tree
+└── applied | restored, and when
+```
+
+The pre-tree stays reachable under `refs/panoptes/lanes/<lane>/undo/<id>`,
+beside the turn snapshots and written the same way: a commit for the tree,
+never a moved HEAD, branch, index, stash or config. The row is written first,
+so an interrupted undo leaves a record to account for rather than a tree
+nothing names. Startup keeps the undo refs its records own and removes the
+rest of the prefix, and deleting a lane takes its undo refs with it.
+
+A restore merges the work done since the undo back into the pre-tree, so the
+result tree is what distinguishes the two. A record that has been restored is
+not restored again.
+
 ## Lifecycles
 
 ### Lane
@@ -297,9 +325,10 @@ moved.
 
 ## Storage and harness limits
 
-Panoptes stores projects, lanes, worktrees, session records, turns, tags,
-profiles, preferences and feature flags in SQLite. Schema changes are append-only migrations;
-installed and debug builds use separate stores and lane roots.
+Panoptes stores projects, lanes, worktrees, session records, turns, undo
+records, tags, profiles, preferences and feature flags in SQLite. Schema
+changes are append-only migrations; installed and debug builds use separate
+stores and lane roots.
 
 Pi's RPC protocol cannot list sessions. `panoptes-pi` therefore reads Pi's
 session folder behind `Harness::list_sessions`. This is an adapter-owned

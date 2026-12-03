@@ -234,6 +234,12 @@ state.
 - Store intent precedes git refs. Startup reconciles interrupted turns, adopts
   valid generated refs, recovers readable worktrees, and removes only generated
   orphans.
+- An undo records its intent in `turn_undos` before it writes
+  `refs/panoptes/lanes/<lane>/undo/<id>`, one row per turn and worktree, so a
+  rewind of several turns is one act and an interrupted undo leaves a record
+  rather than an unexplained tree. The row keeps the tree the turn started
+  from and the tree the undo left, because restoring merges later work back
+  into the first.
 - Snapshot failures are recorded and do not block the user's prompt.
 
 Jujutsu was rejected because its workspace, operation and bookmark models would
