@@ -1,0 +1,9 @@
+# Escape-route allowlist, read by scripts/check-escapes.sh.
+#
+# One entry per line:  path:pattern  # reason
+#
+# `path` names a file as it appears in the diff (b/ side), or a directory
+# with a trailing slash, or a prefix ending in `*`. `pattern` is the text
+# to find on the added line. A violation is exempt only when both match;
+# the reason must be separated from the pattern by at least two spaces.
+# Only the orchestrator adds entries, each with its reason.
