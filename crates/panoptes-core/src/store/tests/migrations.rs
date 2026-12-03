@@ -521,3 +521,58 @@ fn a_v1_store_migrates_to_projects_and_lanes_and_keeps_its_pins() {
     assert!(store.lanes().unwrap().is_empty());
     assert!(dir.path().join("panoptes.db.v1.bak").exists());
 }
+
+/// A store from before undo records keeps its turns and gains an empty
+/// `turn_undos` table, which a fresh install would have started with.
+#[test]
+fn a_store_from_before_undo_records_keeps_its_turns() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lane, session, before) = {
+        let store = Store::open_with(dir.path(), &MIGRATIONS[..14]).unwrap();
+        let project = store
+            .add_project("/code/app", &settings("App", &[".env"]))
+            .unwrap();
+        let lane = store
+            .add_lane(&NewLane {
+                project_id: project.id,
+                name: "one".into(),
+                task: "Do one".into(),
+                branch: "panoptes/one".into(),
+                worktrees: vec![NewLaneWorktree {
+                    project_id: project.id,
+                    path: "/lanes/one/app".into(),
+                    main_checkout: false,
+                }],
+            })
+            .unwrap();
+        let session = store.add_session(lane.id, "pi").unwrap();
+        let before = store
+            .create_turn(lane.id, session.id, None, "Prompt", false)
+            .unwrap();
+        (lane, session, before)
+    };
+
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(version(dir.path()), MIGRATIONS.len() as u32);
+    assert_eq!(store.lanes().unwrap(), std::slice::from_ref(&lane));
+    assert_eq!(store.sessions().unwrap(), [session]);
+    assert_eq!(store.turn(lane.id, before.turn).unwrap(), before);
+    assert_eq!(count(&store, "turn_undos"), 0);
+    assert!(dir.path().join("panoptes.db.v14.bak").exists());
+
+    // The step that followed works on the migrated store.
+    store
+        .conn
+        .execute(
+            "INSERT INTO turn_undos
+             (group_id, lane_id, turn, project_id, kind, pre_tree, result_tree,
+              pre_ref, state, created_at)
+             VALUES ('group-one', ?1, ?2, ?3, 'undo', 'a', 'b', 'ref', 'applied', 0)",
+            rusqlite::params![lane.id, before.turn, lane.project_id],
+        )
+        .unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(count(&store, "turn_undos"), 1);
+    assert_eq!(version(dir.path()), MIGRATIONS.len() as u32);
+}

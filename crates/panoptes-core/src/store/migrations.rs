@@ -78,6 +78,10 @@ pub(super) const MIGRATIONS: &[Migration] = &[
         apply: v14_features,
         committed: |_| {},
     },
+    Migration {
+        apply: v15_turn_undos,
+        committed: |_| {},
+    },
 ];
 
 fn v1_pins(tx: &Transaction, dir: &Path) -> anyhow::Result<()> {
@@ -338,6 +342,38 @@ fn v14_features(tx: &Transaction, _: &Path) -> anyhow::Result<()> {
             name TEXT PRIMARY KEY,
             enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
         ) STRICT;",
+    )?;
+    Ok(())
+}
+
+/// What an undo or rewind changed, so it can be put back. One row per turn,
+/// with `group_id` naming the undo or rewind they belong to together; `turn`
+/// and `project_id` name the turn and worktree it changed. `pre_tree` is the
+/// tree that turn started from and `pre_ref` keeps it reachable after the
+/// branch moved on, so restoring merges later work back into it and
+/// `result_tree` records the tree the undo itself left. `why` is the short
+/// reason an agent gave for a rewind, never a prompt. `state` and
+/// `restored_at` say whether the work has been put back, and stay one fact:
+/// a restored row always has the time it was restored.
+fn v15_turn_undos(tx: &Transaction, _: &Path) -> anyhow::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE turn_undos (
+            id INTEGER PRIMARY KEY,
+            group_id TEXT NOT NULL CHECK (group_id <> ''),
+            lane_id INTEGER NOT NULL REFERENCES lanes (id) ON DELETE CASCADE,
+            turn INTEGER NOT NULL,
+            project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE RESTRICT,
+            kind TEXT NOT NULL CHECK (kind IN ('undo', 'rewind')),
+            why TEXT CHECK (why IS NULL OR why <> ''),
+            pre_tree TEXT NOT NULL CHECK (pre_tree <> ''),
+            result_tree TEXT NOT NULL CHECK (result_tree <> ''),
+            pre_ref TEXT NOT NULL CHECK (pre_ref <> ''),
+            state TEXT NOT NULL CHECK (state IN ('applied', 'restored')),
+            created_at INTEGER NOT NULL,
+            restored_at INTEGER,
+            CHECK ((state = 'restored') = (restored_at IS NOT NULL))
+        ) STRICT;
+        CREATE INDEX turn_undos_by_lane ON turn_undos (lane_id);",
     )?;
     Ok(())
 }
