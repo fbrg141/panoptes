@@ -15,6 +15,7 @@ actions!(
     panoptes,
     [
         Search,
+        OpenLabs,
         NewLane,
         NewLaneSession,
         AddProject,
@@ -57,6 +58,7 @@ fn bindings() -> Vec<KeyBinding> {
     let at = Some(CONTEXT);
     vec![
         KeyBinding::new("cmd-p", Search, at),
+        KeyBinding::new("cmd-k", OpenLabs, at),
         KeyBinding::new("cmd-t", NewLane, at),
         KeyBinding::new("cmd-shift-n", NewLaneSession, at),
         KeyBinding::new("cmd-n", AddProject, at),
@@ -249,7 +251,7 @@ impl Render for Shortcuts {
 
 #[cfg(test)]
 mod tests {
-    use super::{ShowAll, bindings, menus};
+    use super::{OpenLabs, ShowAll, bindings, menus};
     use gpui_kit::{Action as _, MenuItem};
     use std::collections::HashSet;
 
@@ -264,6 +266,17 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// ⌘K opens the settings panel on Labs. The handler that draws it is in
+    /// `workspace.rs`, and this pins the binding that reaches it.
+    #[test]
+    fn labs_is_bound_to_a_key() {
+        let bound: HashSet<&'static str> = bindings()
+            .iter()
+            .map(|binding| binding.action().name())
+            .collect();
+        assert!(bound.contains(OpenLabs.name()));
     }
 
     /// A menu item's key equivalent is looked up from the bindings, so a

@@ -29,6 +29,24 @@ enum SettingsTab {
     Lanes,
     Notifications,
     Diagnostics,
+    /// The revamp's feature flags, which ⌘K opens directly.
+    Labs,
+}
+
+impl SettingsTab {
+    /// The tab's id, shared by the tab strip, the click handler and the
+    /// window test that checks which tab ⌘K lands on.
+    fn id(self) -> &'static str {
+        match self {
+            SettingsTab::Appearance => "appearance",
+            SettingsTab::Profiles => "profiles",
+            SettingsTab::Models => "models",
+            SettingsTab::Lanes => "lanes",
+            SettingsTab::Notifications => "notifications",
+            SettingsTab::Diagnostics => "diagnostics",
+            SettingsTab::Labs => "labs",
+        }
+    }
 }
 
 /// A profile being written: a new one, or an edit of a saved one.
@@ -115,6 +133,27 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::at(SettingsTab::Appearance, store, ui, window, cx)
+    }
+
+    /// Opens on Labs. Pressing ⌘K is how the user asks for a flag, and the
+    /// other tabs are one click away from there.
+    pub fn labs(
+        store: Entity<AppStore>,
+        ui: Entity<Ui>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::at(SettingsTab::Labs, store, ui, window, cx)
+    }
+
+    fn at(
+        tab: SettingsTab,
+        store: Entity<AppStore>,
+        ui: Entity<Ui>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let days_value = store
             .read(cx)
             .state
@@ -144,7 +183,7 @@ impl Settings {
         Self {
             store,
             ui,
-            tab: SettingsTab::Appearance,
+            tab,
             editor: None,
             confirm_delete: None,
             days,
@@ -152,6 +191,13 @@ impl Settings {
             asked_models: false,
             focus,
         }
+    }
+
+    /// The tab on show, as its id. Only the window test reads it, to check
+    /// which tab a shortcut lands on.
+    #[cfg(test)]
+    pub(crate) fn shown_tab(&self) -> &'static str {
+        self.tab.id()
     }
 
     fn close(&self, cx: &mut App) -> bool {
@@ -811,6 +857,55 @@ impl Settings {
             )
     }
 
+    fn labs_tab(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let flags = self.store.read(cx).state.features.clone();
+        let store = self.store.clone();
+        // Each switch writes its own flag, so a quick second click can never
+        // restore the first click's old value.
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(
+                div()
+                    .t_label()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(p.ink_muted)
+                    .child(
+                        "Steps of the revamp that are still being built. A flag that is off \
+                         changes nothing. To try one without touching its switch, put \
+                         PANOPTES_FEATURES in the environment: a comma-separated list of names, \
+                         where -name means off.",
+                    ),
+            )
+            .children(flags.into_iter().map(|flag| {
+                let store = store.clone();
+                let name = flag.name.to_string();
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(24.))
+                    .child(
+                        ds::v_flex_gap(4.)
+                            .child(div().t_body_strong().child(flag.label))
+                            .child(div().t_small().text_color(p.ink_muted).child(flag.detail)),
+                    )
+                    .child(ds::switch(
+                        SharedString::from(format!("feature-{}", flag.name)),
+                        flag.enabled,
+                        flag.label,
+                        p,
+                        move |enabled, _, cx| {
+                            let name = name.clone();
+                            store.update(cx, |store, cx| {
+                                store.set_feature(name, enabled, cx);
+                            });
+                        },
+                    ))
+            }))
+    }
+
     fn diagnostics_tab(&self, p: &Palette) -> Div {
         let ui = self.ui.clone();
         div()
@@ -1062,15 +1157,14 @@ impl Render for Settings {
                     icon: Some("watch"),
                     count: None,
                 },
+                Tab {
+                    id: "labs",
+                    label: "Labs".into(),
+                    icon: Some("command"),
+                    count: None,
+                },
             ],
-            match tab {
-                SettingsTab::Appearance => "appearance",
-                SettingsTab::Profiles => "profiles",
-                SettingsTab::Models => "models",
-                SettingsTab::Lanes => "lanes",
-                SettingsTab::Notifications => "notifications",
-                SettingsTab::Diagnostics => "diagnostics",
-            },
+            tab.id(),
             &p,
             {
                 let this = this.clone();
@@ -1082,6 +1176,7 @@ impl Render for Settings {
                             "lanes" => SettingsTab::Lanes,
                             "notifications" => SettingsTab::Notifications,
                             "diagnostics" => SettingsTab::Diagnostics,
+                            "labs" => SettingsTab::Labs,
                             _ => SettingsTab::Appearance,
                         };
                         this.editor = None;
@@ -1098,6 +1193,7 @@ impl Render for Settings {
             SettingsTab::Lanes => self.lanes_tab(window, &p, cx),
             SettingsTab::Notifications => self.notifications_tab(&p, cx),
             SettingsTab::Diagnostics => self.diagnostics_tab(&p),
+            SettingsTab::Labs => self.labs_tab(&p, cx),
         };
         let panel = ds::overlay_panel(680., window, &p)
             .track_focus(&self.focus)

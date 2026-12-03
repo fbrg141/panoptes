@@ -3,12 +3,15 @@
 //! session that is Running or Waiting makes it ask first.
 
 use gpui_kit::*;
+use panoptes_core::features::{Feature, FeatureFlag};
 use panoptes_harness::SessionStatus;
 use tokio::sync::mpsc;
 
 use super::Workspace;
 use crate::backend::Backend;
 use crate::store::Startup;
+use crate::ui::Overlay;
+use crate::views::settings::Settings;
 
 struct Fixture {
     workspace: Entity<Workspace>,
@@ -109,4 +112,60 @@ fn cmd_w_closes_the_startup_screen_too() {
     let mut f = workspace_at(Startup::Loading, SessionStatus::Idle);
     f.press("cmd-w");
     assert!(!f.window_open(), "the window closed while loading");
+}
+
+/// ⌘K opens the settings panel on Labs, where every flag in the state is
+/// listed and switched. The flags come from the backend; here the state is
+/// given the seven the build ships, all off.
+#[::core::prelude::v1::test]
+fn cmd_k_opens_labs_with_every_flag_off() {
+    let mut f = workspace(SessionStatus::Idle);
+    let flags: Vec<FeatureFlag> = Feature::ALL
+        .into_iter()
+        .map(|feature| FeatureFlag {
+            name: feature.name(),
+            label: feature.label(),
+            detail: feature.detail(),
+            enabled: feature.default_enabled(),
+        })
+        .collect();
+    f.workspace.update_in(&mut f.cx, |this, _, cx| {
+        this.store.update(cx, |store, cx| {
+            store.state.features = flags;
+            cx.notify();
+        });
+    });
+    f.press("cmd-k");
+
+    let (overlay, shown) = f.workspace.read_with(&f.cx, |this, cx| {
+        let overlay = this.ui.read(cx).overlay.clone();
+        let shown = this
+            .overlay
+            .as_ref()
+            .and_then(|(_, view)| view.clone().downcast::<Settings>().ok())
+            .map(|settings| settings.read(cx).shown_tab());
+        (overlay, shown)
+    });
+    assert_eq!(overlay, Some(Overlay::Labs));
+    assert_eq!(shown, Some("labs"));
+
+    let features = f
+        .workspace
+        .read_with(&f.cx, |this, cx| this.store.read(cx).state.features.clone());
+    assert_eq!(features.len(), Feature::ALL.len());
+    assert!(features.iter().all(|flag| !flag.enabled));
+
+    // A second ⌘K leaves the open panel, and the tab it is on, alone.
+    f.press("cmd-k");
+    let (overlay, shown) = f.workspace.read_with(&f.cx, |this, cx| {
+        let overlay = this.ui.read(cx).overlay.clone();
+        let shown = this
+            .overlay
+            .as_ref()
+            .and_then(|(_, view)| view.clone().downcast::<Settings>().ok())
+            .map(|settings| settings.read(cx).shown_tab());
+        (overlay, shown)
+    });
+    assert_eq!(overlay, Some(Overlay::Labs));
+    assert_eq!(shown, Some("labs"));
 }
