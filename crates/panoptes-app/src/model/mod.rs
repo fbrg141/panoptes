@@ -12,6 +12,8 @@ pub mod picker;
 pub mod review;
 pub mod shortcuts;
 pub mod sidebar;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub mod turns;
 pub mod usage;
 pub mod worktrees;

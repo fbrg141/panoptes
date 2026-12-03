@@ -517,4 +517,50 @@ mod tests {
         assert_eq!(c.thinking, None);
         assert_eq!(c.thought_for.get("Hmm."), Some(&8000));
     }
+    use proptest::prelude::*;
+    use std::collections::HashSet;
+
+    use crate::model::test_support as ts;
+
+    proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+
+        #[test]
+        fn completed_messages_replace_whatever_streamed_under_the_same_id(
+            streamed in ts::arb_events(16),
+            message in ts::arb_message(),
+        ) {
+            let mut events = streamed;
+            events.push(ts::message_completed(message.clone()));
+            let conversation = fold(&events);
+            let matching: Vec<&Message> = conversation
+                .messages
+                .iter()
+                .filter(|kept| kept.id == message.id)
+                .collect();
+            prop_assert_eq!(matching.len(), 1, "one message stays under the completed id: {}", message.id);
+            prop_assert!(
+                matching.into_iter().all(|kept| *kept == message),
+                "the completed message did not replace the streamed one"
+            );
+        }
+
+        #[test]
+        fn folding_events_never_leaves_two_messages_under_one_id(events in ts::arb_events(24)) {
+            let conversation = fold(&events);
+            let mut ids = HashSet::new();
+            for message in &conversation.messages {
+                prop_assert!(
+                    ids.insert(message.id.clone()),
+                    "message id {} appears twice",
+                    message.id
+                );
+            }
+        }
+
+        #[test]
+        fn folding_the_same_events_twice_gives_the_same_conversation(events in ts::arb_events(24)) {
+            prop_assert_eq!(fold(&events), fold(&events));
+        }
+    }
 }
