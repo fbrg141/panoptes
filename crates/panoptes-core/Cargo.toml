@@ -20,5 +20,6 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 libc = "0.2"
 
 [dev-dependencies]
+proptest.workspace = true
 async-trait.workspace = true
 tempfile = "3"
