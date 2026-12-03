@@ -55,6 +55,7 @@ pub use key::{harness_key, panoptes_key};
 pub use lanes::{ArchiveLaneOutcome, DeleteLaneOutcome};
 pub use listing::{BusyWriter, LaneNavigation, Listing, Session};
 pub use sessions::{AdoptionOutcome, OpenedSession};
+pub use turns::{TurnSummary, TurnWorktreeSummary};
 
 use registry::Registry;
 #[cfg(test)]
@@ -77,6 +78,9 @@ pub struct Service {
     log: EventLog,
     /// Durable, lane-level before/after boundaries for writable runs.
     turns: turns::TurnCoordinator,
+    /// Turn worktree counts already computed, keyed by lane, turn and
+    /// project. A written snapshot never changes, so each is kept.
+    turn_counts: std::sync::Mutex<HashMap<(i64, u32, i64), turns::TurnCounts>>,
     /// `PANOPTES_FEATURES` as read when this service was built, so one run's
     /// overrides stay fixed while the app is up.
     features_env: String,
@@ -115,6 +119,7 @@ impl Service {
                 .collect(),
             store: shared_store.clone(),
             turns: turns::TurnCoordinator::new(shared_store),
+            turn_counts: std::sync::Mutex::default(),
             features_env,
             lanes_root,
             lane_cancellations: Arc::default(),

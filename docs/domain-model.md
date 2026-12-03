@@ -195,6 +195,20 @@ Snapshots use private indexes and generated refs. They do not change HEAD, the
 lane branch, real index, stash or config. Large files are retained, ignored
 files remain excluded, and unsafe nested repositories fail explicitly.
 
+### Reading turns
+
+The service reads a lane's turns as summaries: the prompt label, the outcome
+and timestamps, and, per worktree, the project, the boundary, whether human
+edits came before it, and the files and lines its snapshots changed. Line
+counts are computed from the diff of the before and after trees the first time
+a turn is asked for, and kept for the life of the process, because a written
+snapshot never changes.
+
+A worktree whose snapshots are missing or unreadable reports no counts and
+`available: false`, never an empty change. A conversation without a lane
+answers with an empty list rather than an error, so any open session can be
+asked. The transcript names each turn's checkpoint by its prompt message id.
+
 ## Lifecycles
 
 ### Lane

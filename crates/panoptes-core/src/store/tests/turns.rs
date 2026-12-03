@@ -301,3 +301,50 @@ fn lane_deletion_drops_turn_rows() {
     assert!(store.turn(lane.id, turn).is_err());
     assert!(store.unfinished_turns().unwrap().is_empty());
 }
+
+#[test]
+fn a_lane_lists_its_turns_in_order_with_their_worktrees() {
+    let (_dir, store, lane, project, session) = fixture();
+    assert!(store.lane_turns(lane.id).unwrap().is_empty());
+    let another = store
+        .add_project("/code/api", &settings("Api", &[]))
+        .unwrap();
+    let two = store
+        .add_lane(&NewLane {
+            project_id: project,
+            name: "two".into(),
+            task: "Do two".into(),
+            branch: "panoptes/two".into(),
+            worktrees: vec![NewLaneWorktree {
+                project_id: another.id,
+                path: "/lanes/two/api".into(),
+                main_checkout: false,
+            }],
+        })
+        .unwrap();
+    let two_session = store.add_session(two.id, "pi").unwrap();
+    store
+        .create_turn(lane.id, session, Some("m1"), "Fix login", false)
+        .unwrap();
+    store
+        .create_turn(lane.id, session, Some("m2"), "Add tests", true)
+        .unwrap();
+    let elsewhere = store
+        .create_turn(two.id, two_session.id, Some("m3"), "Build", false)
+        .unwrap();
+    let turns = store.lane_turns(lane.id).unwrap();
+    // One turn after the other, in the order they happened, and never a turn
+    // from another lane.
+    assert_eq!(
+        turns
+            .iter()
+            .map(|turn| (turn.turn, turn.message_id.as_deref(), turn.prompt.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(1, Some("m1"), "Fix login"), (2, Some("m2"), "Add tests"),]
+    );
+    assert!(!turns[0].queued);
+    assert!(turns[1].queued);
+    assert_eq!(turns[0].worktrees.len(), 1);
+    assert_eq!(turns[0].worktrees[0].project_id, project);
+    assert_eq!(store.lane_turns(two.id).unwrap(), vec![elsewhere]);
+}

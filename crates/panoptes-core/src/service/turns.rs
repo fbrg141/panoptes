@@ -1,5 +1,6 @@
-//! Turn checkpoint lifecycle. The service owns prompt and event boundaries;
-//! Git snapshots and durable rows stay outside the harness adapters.
+//! Turn checkpoint lifecycle and its read side. The service owns prompt and
+//! event boundaries; Git snapshots and durable rows stay outside the harness
+//! adapters.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -7,15 +8,21 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
 use panoptes_harness::{HarnessEvent, PromptMode, PromptOutcome, Role, SessionStatus};
+use serde::Serialize;
 use tokio::task::spawn_blocking;
 
-use super::Service;
+use super::error::err;
+use super::key::panoptes_id;
 use super::store::SharedStore;
+use super::{Service, ServiceResult};
+use crate::changes::{self, DiffOptions, TreeRange};
 use crate::lanes::turn::{
     remove_orphan_turn_refs, remove_turn_ref, turn_tree, write_tree_snapshot, write_turn_snapshot,
 };
-use crate::store::turns::{Boundary, SettleResult, SnapshotResult, Turn, TurnOutcome};
-use crate::store::{Lane, LaneState, Store};
+use crate::store::turns::{
+    Boundary, SettleResult, SnapshotResult, Turn, TurnOutcome, TurnWorktree,
+};
+use crate::store::{Lane, LaneState, Project, Store};
 
 /// Per-process state for lane turns. Every method drops the state lock before
 /// awaiting Git or SQLite work.
@@ -919,4 +926,229 @@ fn first_line(text: &str) -> String {
     } else {
         line.to_string()
     }
+}
+
+/// One turn as the transcript and the undo preview read it: the prompt that
+/// opened it, how it ended, and what each worktree's snapshots hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnSummary {
+    pub lane_id: i64,
+    pub turn: u32,
+    /// The prompt message the turn opened, so a transcript message can name
+    /// its checkpoint.
+    pub message_id: Option<String>,
+    /// The short prompt label Panoptes kept, never the prompt itself.
+    pub prompt_label: String,
+    pub outcome: Option<TurnOutcome>,
+    pub started_at: i64,
+    pub settled_at: Option<i64>,
+    pub worktrees: Vec<TurnWorktreeSummary>,
+}
+
+/// What one turn changed in one worktree. The counts stay `None` unless the
+/// snapshots prove them: missing evidence is shown as missing, never as
+/// nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnWorktreeSummary {
+    pub project_id: i64,
+    pub project_name: String,
+    pub boundary: Boundary,
+    pub human_edits_before: bool,
+    pub files_changed: Option<u64>,
+    pub added: Option<u64>,
+    pub removed: Option<u64>,
+    /// Both snapshots are there, trusted and readable as a diff.
+    pub available: bool,
+}
+
+/// A count already computed for one worktree of one turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TurnCounts {
+    files: u64,
+    added: u64,
+    removed: u64,
+}
+
+/// One worktree diff still to compute outside the async runtime.
+struct CountJob {
+    turn: u32,
+    project_id: i64,
+    repo: PathBuf,
+    range: TreeRange,
+}
+
+impl Service {
+    /// The turns of the lane a session belongs to, oldest first. A
+    /// conversation with no lane has no turns at all: it answers with an
+    /// empty list rather than an error, so any open session can be asked.
+    ///
+    /// The line counts come from the diff of each worktree's before and after
+    /// trees. They are computed the first time a turn is asked for and kept
+    /// for the life of the process, because a written snapshot never changes.
+    pub async fn turns(&self, session_key: &str) -> ServiceResult<Vec<TurnSummary>> {
+        let Some(session_id) = panoptes_id(session_key) else {
+            return Ok(Vec::new());
+        };
+        let (lane_id, turns, projects) = self
+            .store
+            .call(move |store| {
+                let session = store.session(session_id)?;
+                let turns = store.lane_turns(session.lane_id)?;
+                let mut projects = HashMap::new();
+                for worktree in turns.iter().flat_map(|turn| &turn.worktrees) {
+                    if let std::collections::hash_map::Entry::Vacant(entry) =
+                        projects.entry(worktree.project_id)
+                    {
+                        entry.insert(store.project(worktree.project_id)?);
+                    }
+                }
+                Ok((session.lane_id, turns, projects))
+            })
+            .await
+            .map_err(err)?;
+        let counts = self.count_turns(lane_id, &turns, &projects).await?;
+        summaries(lane_id, turns, &projects, &counts).map_err(err)
+    }
+
+    /// The counts of every worktree whose snapshots prove a diff, from the
+    /// cache where it can and from Git where it cannot. Everything else is
+    /// left out, so the caller reports it as unavailable.
+    async fn count_turns(
+        &self,
+        lane_id: i64,
+        turns: &[Turn],
+        projects: &HashMap<i64, Project>,
+    ) -> ServiceResult<HashMap<(u32, i64), TurnCounts>> {
+        let mut counts = HashMap::new();
+        let mut jobs = Vec::new();
+        for turn in turns {
+            for worktree in &turn.worktrees {
+                let Some(range) = snapshot_range(worktree) else {
+                    continue;
+                };
+                let key = (lane_id, turn.turn, worktree.project_id);
+                let known = self.turn_counts.lock().unwrap().get(&key).copied();
+                if let Some(known) = known {
+                    counts.insert((turn.turn, worktree.project_id), known);
+                    continue;
+                }
+                // The project row cannot be gone while a worktree row points
+                // at it, so a missing one is a store fault worth reporting.
+                let project = projects.get(&worktree.project_id).with_context(|| {
+                    format!(
+                        "Turn {} names project {} which is gone",
+                        turn.turn, worktree.project_id
+                    )
+                })?;
+                jobs.push(CountJob {
+                    turn: turn.turn,
+                    project_id: worktree.project_id,
+                    repo: PathBuf::from(&project.repo),
+                    range,
+                });
+            }
+        }
+        if jobs.is_empty() {
+            return Ok(counts);
+        }
+        let computed = spawn_blocking(move || {
+            let mut computed = Vec::with_capacity(jobs.len());
+            for job in jobs {
+                let result =
+                    changes::diff(&job.repo, &job.range, DiffOptions::default()).map(|changes| {
+                        TurnCounts {
+                            files: changes.totals.files as u64,
+                            added: changes.totals.added,
+                            removed: changes.totals.removed,
+                        }
+                    });
+                computed.push(((job.turn, job.project_id), result));
+            }
+            computed
+        })
+        .await
+        .context("The turn diff stopped")
+        .map_err(err)?;
+        let mut cache = self.turn_counts.lock().unwrap();
+        for (key, result) in computed {
+            // A diff Git could not read is not a count: the next ask tries
+            // again instead of remembering a failure as evidence.
+            if let Ok(known) = result {
+                cache.insert((lane_id, key.0, key.1), known);
+                counts.insert(key, known);
+            }
+        }
+        Ok(counts)
+    }
+}
+
+/// The trees a worktree's turn changed, when the row has both and no error
+/// says they cannot be trusted.
+fn snapshot_range(worktree: &TurnWorktree) -> Option<TreeRange> {
+    if worktree.boundary == Boundary::Unavailable
+        || worktree.error.is_some()
+        || worktree.after_error.is_some()
+    {
+        return None;
+    }
+    Some(TreeRange {
+        from: worktree.before_tree.clone()?,
+        to: worktree.after_tree.clone()?,
+    })
+}
+
+fn summaries(
+    lane_id: i64,
+    turns: Vec<Turn>,
+    projects: &HashMap<i64, Project>,
+    counts: &HashMap<(u32, i64), TurnCounts>,
+) -> anyhow::Result<Vec<TurnSummary>> {
+    turns
+        .into_iter()
+        .map(|turn| {
+            let number = turn.turn;
+            Ok(TurnSummary {
+                lane_id,
+                turn: number,
+                message_id: turn.message_id,
+                prompt_label: turn.prompt,
+                outcome: turn.outcome,
+                started_at: turn.started_at,
+                settled_at: turn.settled_at,
+                worktrees: worktree_summaries(number, turn.worktrees, projects, counts)?,
+            })
+        })
+        .collect()
+}
+
+fn worktree_summaries(
+    turn: u32,
+    worktrees: Vec<TurnWorktree>,
+    projects: &HashMap<i64, Project>,
+    counts: &HashMap<(u32, i64), TurnCounts>,
+) -> anyhow::Result<Vec<TurnWorktreeSummary>> {
+    worktrees
+        .into_iter()
+        .map(|worktree| {
+            let project = projects.get(&worktree.project_id).with_context(|| {
+                format!(
+                    "Turn {turn} names project {} which is gone",
+                    worktree.project_id
+                )
+            })?;
+            let known = counts.get(&(turn, worktree.project_id)).copied();
+            Ok(TurnWorktreeSummary {
+                project_id: worktree.project_id,
+                project_name: project.settings.name.clone(),
+                boundary: worktree.boundary,
+                human_edits_before: worktree.human_edits_before,
+                files_changed: known.map(|known| known.files),
+                added: known.map(|known| known.added),
+                removed: known.map(|known| known.removed),
+                available: known.is_some(),
+            })
+        })
+        .collect()
 }
