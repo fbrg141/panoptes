@@ -1,5 +1,9 @@
 //! Bounded, blocking process execution for Git calls made on worker threads.
 
+/// Tree-level helpers built on this runner: a merge identity for a bare tree,
+/// an in-memory three-way merge, and the paths two trees differ by.
+pub(crate) mod trees;
+
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
