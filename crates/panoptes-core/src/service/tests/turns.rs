@@ -5,7 +5,9 @@ use panoptes_harness::{HarnessEvent, PromptMode, PromptOutcome, QueuedPrompt};
 
 use super::fake::*;
 use crate::git::ref_exists;
+use crate::store::UndoKind;
 use crate::store::turns::{Boundary, Turn, TurnOutcome};
+use crate::store::undos::NewUndo;
 
 async fn wait_for_turn(f: &Fixture, lane_id: i64, turn: u32, ready: impl Fn(&Turn) -> bool) {
     for _ in 0..100 {
@@ -609,6 +611,46 @@ async fn startup_cleans_orphan_refs_in_every_lane_of_a_repository() {
         git(&repo, &["update-ref", orphan, &head]);
     }
     f.service.reconcile_turns().await.unwrap();
+    for orphan in &orphans {
+        assert!(!ref_exists(&repo, orphan).unwrap(), "{orphan} survived");
+    }
+}
+
+#[tokio::test]
+async fn startup_keeps_undo_refs_a_record_owns_and_removes_the_rest() {
+    let f = fixture(FakeHarness::default());
+    let (_code, a, b, _sink) = two_lanes(&f).await;
+    let repo = PathBuf::from(&a.worktrees[0].path);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let pre_tree = "a".repeat(40);
+    let kept = f
+        .service
+        .store
+        .lock()
+        .insert_undos(&[NewUndo {
+            group_id: "group-one",
+            lane_id: a.id,
+            turn: 1,
+            project_id: a.worktrees[0].project_id,
+            kind: UndoKind::Undo,
+            why: None,
+            pre_tree: &pre_tree,
+            result_tree: &pre_tree,
+        }])
+        .unwrap()
+        .remove(0)
+        .pre_ref;
+    let orphans = [
+        format!("refs/panoptes/lanes/{}/undo/2", a.name),
+        format!("refs/panoptes/lanes/{}/undo/1", b.name),
+    ];
+    for reference in std::iter::once(&kept).chain(orphans.iter()) {
+        git(&repo, &["update-ref", reference, &head]);
+    }
+
+    f.service.reconcile_turns().await.unwrap();
+
+    assert!(ref_exists(&repo, &kept).unwrap(), "{kept} was removed");
     for orphan in &orphans {
         assert!(!ref_exists(&repo, orphan).unwrap(), "{orphan} survived");
     }

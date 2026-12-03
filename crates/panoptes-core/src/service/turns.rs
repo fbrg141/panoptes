@@ -17,7 +17,8 @@ use super::store::SharedStore;
 use super::{Service, ServiceResult};
 use crate::changes::{self, DiffOptions, TreeRange};
 use crate::lanes::turn::{
-    remove_orphan_turn_refs, remove_turn_ref, turn_tree, write_tree_snapshot, write_turn_snapshot,
+    remove_orphan_turn_refs, remove_orphan_undo_refs, remove_turn_ref, turn_tree,
+    write_tree_snapshot, write_turn_snapshot,
 };
 use crate::store::turns::{
     Boundary, SettleResult, SnapshotResult, Turn, TurnOutcome, TurnWorktree,
@@ -362,12 +363,15 @@ impl TurnCoordinator {
                 }
             }
         }
-        let owned: HashSet<String> = self
+        let mut owned: HashSet<String> = self
             .store
             .call(|store| store.owned_turn_refs())
             .await?
             .into_iter()
             .collect();
+        // Undo pre-tree refs sit under their own prefix of the same lane, so
+        // one owned set serves both walkers and neither can keep the other's.
+        owned.extend(self.store.call(|store| store.owned_undo_refs()).await?);
         let lanes = self.store.call(|store| store.lanes()).await?;
         let store = self.store.clone();
         let errors = spawn_blocking(move || {
@@ -392,6 +396,12 @@ impl TurnCoordinator {
                     if let Err(error) = remove_orphan_turn_refs(&repo, &lane, &owned) {
                         errors.push(format!(
                             "Could not clean up turn refs in {}: {error:#}",
+                            repo.display()
+                        ));
+                    }
+                    if let Err(error) = remove_orphan_undo_refs(&repo, &lane, &owned) {
+                        errors.push(format!(
+                            "Could not clean up undo refs in {}: {error:#}",
                             repo.display()
                         ));
                     }
