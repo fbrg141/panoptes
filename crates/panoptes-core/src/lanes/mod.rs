@@ -18,7 +18,7 @@ pub(crate) mod turn;
 
 pub(crate) use archive::archive_recovering;
 pub(crate) use branch::create_branch_here;
-pub(crate) use checkpoint::snapshot_tree;
+pub(crate) use checkpoint::{snapshot_tree, snapshot_tree_tagged};
 pub(crate) use create::{create, discard_created};
 pub(crate) use delete::delete_confirmed;
 pub(crate) use inspect::{archive_preservation, work};
