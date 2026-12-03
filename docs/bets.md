@@ -1,91 +1,43 @@
 # Product bet review
 
-*Opened 2026-11-07. Proposed track recorded 2026-11-27. Status: **open**; the
-formal decision is on 2026-12-05 (#226).*
+*Opened 2026-11-07. Proposed track recorded 2026-11-27. Decided 2026-12-03:
+outcome recorded in [decisions.md](decisions.md) as [Let agents loose without
+fear](decisions.md#let-agents-loose-without-fear).*
 
-Panoptes is proposed as the observation and review layer for coding agents.
-The harness owns execution; Panoptes owns context, navigation, review and
-understanding. The review must confirm, reject or extend this direction from
-observed daily use, not from the amount of work already invested.
+The review concluded from the observation log below and from daily use, not
+from the amount of work already invested. It rejected the proposed track and
+confirmed a narrower, bolder direction.
 
-## Review
+## Outcome
 
-- **Input:** the observation log below, not memory.
-- **Output:** confirm, reject or extend the proposed product track, choose its
-  first slice, record the outcome in [decisions.md](decisions.md), and reconcile
-  GitHub milestones and Project statuses. Acceptance does not automatically
-  approve every parked issue.
-- **Until then:** bug-only issue intake remains in force. #226 is the only Ready
-  item; feature issues stay `Parked` even when a milestone groups them as a
-  proposed outcome. A small fix for pain recorded during daily use is the only
-  exception.
-- **Documentation:** current behaviour belongs in
-  [domain-model.md](domain-model.md), durable rationale in
-  [decisions.md](decisions.md), and proposed direction and evidence in this
-  file. Delivery work and its status belong in GitHub.
+The proposed track — reviewable lanes, then harness-owned subagent visibility,
+then project groups and scoped sessions — is replaced by four steps, in order:
 
-## Planning state
+1. **Single-turn undo.** Any one agent turn can be undone from its checkpoint;
+   later turns, other sessions and the user's own edits stay. The agent may
+   rewind itself to an earlier checkpoint when it sees a wrong idea come in.
+2. **Workspaces replace lanes.** One long-lived workspace over several real
+   checkouts, some read-only, with one main agent and more on demand; worktrees
+   become rare. Panoptes subagents nest in a tree under their parents.
+3. **Silent claim checks.** Claims like "tests pass" are verified against that
+   turn's exact code with the repo's own commands. A true claim shows nothing;
+   a false one is the loudest thing on screen. Never blocks the run.
+4. **Lazy forks.** Parallel sessions share one checkout until they collide on
+   a write, when one moves to a private copy at a turn boundary, invisibly to
+   the agent; merging back is offered, never forced.
 
-The user-owned
-[Panoptes product track](https://github.com/users/fbrg141/projects/2) is linked
-to the [repository's Projects tab](https://github.com/fbrg141/panoptes/projects).
-GitHub issues and milestones are authoritative for planned work; the Project’s
-**Status** controls commitment. A milestone may therefore group a parked issue
-as a proposed outcome before the review. The review gate and the three proposed
-product tracks are currently represented as milestones there.
-
-#201 is the reviewable-lane umbrella, not another deliverable. Closed issues
-are archived from the active board but remain available in GitHub history. The
-Project README records these rules so the tracker does not become a second
-documentation system.
-
-## Proposed product track
-
-1. **Reviewable lane — depth.** A user can understand and verify one lane's
-   work without reconstructing it from the transcript or a terminal. #205 adds
-   turn, range, session and human-edit scopes; #206 adds honest attribution
-   between changes and the prompts or tool calls that produced them. Uncertain
-   evidence stays explicitly unknown.
-2. **Subagent visibility — completeness.** The harness creates, controls and
-   stops subagents. Panoptes only shows parent/child hierarchy, live and
-   retained transcripts, status, tool calls and usage where available. Child
-   sessions are read-only and have no independent Panoptes lifecycle, composer
-   or lane ownership.
-3. **Project groups and scoped sessions — breadth.** User-initiated sessions may
-   eventually work at group, project or lane scope. A group names the
-   repositories it covers; each repository keeps its own worktree, diff,
-   checkpoint, errors and review identity, with no atomic cross-repository
-   claim. Harness-owned subagents remain visible beneath their parent and do
-   not become independent work scopes.
-
-The third track would deliberately supersede the earlier rejection of groups
-and multi-repo work. It needs a decision at #226 and fresh implementation
-issues before work starts. The order is **depth first, completeness second,
-breadth third**.
-
-## Boundaries
-
-- Harnesses own prompts, tools, subagents and agent behaviour.
-- The user initiates work; Panoptes does not autonomously delegate, coordinate
-  agents or spawn subagents of its own.
-- Git trees are evidence; conversations and tool calls explain that evidence.
-- Every repository boundary stays explicit, especially when a session spans a
-  group of projects.
-- This is not a promise to “spawn agents at every level”; it is visibility and
-  review at every level of work.
-
-Lane-scope review, base readiness and per-turn checkpoints are already built.
-Later review progress, feedback, safe reverts and hosting-provider integration
-are parked follow-ups under #201 and #266, not part of the first milestone.
-Multi-agent comparison, unattended deferred approvals and cross-lane
-coordination were dropped on 2026-11-11 because they conflict with the observer
-direction.
+The principles that bind every step are in
+[decisions.md](decisions.md#let-agents-loose-without-fear): absence of
+friction, observe and offer without enforcing agent behaviour, silence as the
+default, remove before adding, and missing evidence stays visible. Durable
+behaviour will be recorded in [domain-model.md](domain-model.md) as the steps
+land.
 
 ## Observation log
 
 Record moments worth remembering with a date and the direction they support.
-While bug-only intake is active, record new feature ideas here too instead of
-opening GitHub issues.
+New feature ideas get an issue once they fit a step above; record them here
+first when the fit is unclear.
 
 | Date | What happened | Points to |
 |---|---|---|
