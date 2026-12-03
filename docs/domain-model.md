@@ -209,6 +209,38 @@ A worktree whose snapshots are missing or unreadable reports no counts and
 answers with an empty list rather than an error, so any open session can be
 asked. The transcript names each turn's checkpoint by its prompt message id.
 
+## Claim checks
+
+A claim check confirms a fact the agent claimed about its own work, such as
+"tests pass" or "it builds", by running the repository's own command on that
+turn's exact tree. Checks are quiet: a claim that holds shows nothing, and a
+claim no command can answer shows nothing either. Detection and runs are
+guarded by the `claim_checks` flag; while it is off nothing is detected and no
+command runs.
+
+Discovery takes no setup. For each claimed kind, the first source that defines
+it answers: `package.json` scripts (`test`, `build`, `lint`, `typecheck`, run
+with the package manager the nearest lockfile names, pnpm, yarn, npm or bun, or
+else the `packageManager` field, or else npm), `Cargo.toml` (`cargo test`,
+`cargo build`, `cargo clippy`), `Makefile` targets
+(`test`, `build`, `lint`), `pyproject.toml` when it configures pytest
+(`pytest`), then `go.mod` (`go test ./...`, `go build ./...`). A claim that
+names a scope picks the workspace package whose directory or `name` matches;
+the other manifests describe the whole repository and answer any scope.
+
+A repository may replace discovery for any kind with `.panoptes/checks.toml`
+at its root. The file is optional and never required:
+
+```toml
+[tests]
+command = "pnpm run test:ci"
+directory = "packages/api"
+```
+
+A section is a kind's name, `command` is the command line and `directory` is
+where to run it, relative to the repository root. A missing, empty or malformed
+file changes nothing.
+
 ## Lifecycles
 
 ### Lane
