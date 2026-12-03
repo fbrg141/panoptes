@@ -229,10 +229,30 @@ files remain excluded, and unsafe nested repositories fail explicitly.
 4. **Archive:** hides the session from the lane without archiving the lane or
    permitting another live writer.
 
+## Feature flags
+
+The revamp's steps ship dark behind seven flags: `turn_undo`, `agent_rewind`,
+`lean_look`, `workspaces`, `claim_checks`, `lazy_forks` and `comment_marks`.
+All default off, and a flag that is off leaves the app behaving exactly as it
+did before.
+
+A flag resolves in one order: `PANOPTES_FEATURES` in the environment (a comma
+separated list, `+name` or a bare name on, `-name` off), then the row the user
+set in Labs, then the compiled default. The service resolves the set and the
+interface only shows it; a name this build does not know is reported once and
+ignored. Rows live in the `features` table (schema v14), one per flag the user
+actually set, so a flag with no row keeps its default.
+
+Labs is the last tab of the settings panel, listing every flag with its switch
+and one line on what it guards. ⌘K opens the panel on Labs from anywhere in the
+window. A switch saves its flag on its own, and the answer the service returns
+replaces the shown set, because the environment may override the flag that
+moved.
+
 ## Storage and harness limits
 
 Panoptes stores projects, lanes, worktrees, session records, turns, tags,
-profiles and preferences in SQLite. Schema changes are append-only migrations;
+profiles, preferences and feature flags in SQLite. Schema changes are append-only migrations;
 installed and debug builds use separate stores and lane roots.
 
 Pi's RPC protocol cannot list sessions. `panoptes-pi` therefore reads Pi's

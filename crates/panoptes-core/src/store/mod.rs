@@ -1,7 +1,8 @@
 //! Panoptes' own data, in a SQLite database in the app data folder. Harnesses
 //! keep their conversations; this holds what Panoptes adds on top (pins,
-//! projects, lanes, session profiles and model-picker preferences, and the
-//! sessions that run in lanes now, then groups, see `docs/domain-model.md`).
+//! projects, lanes, session profiles and model-picker preferences, feature
+//! flags, and the sessions that run in lanes now, then groups, see
+//! `docs/domain-model.md`).
 //!
 //! The schema version is SQLite's `user_version`. Opening the store runs
 //! every migration it is missing, each in its own transaction, after copying
