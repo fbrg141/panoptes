@@ -5,6 +5,7 @@ use anyhow::bail;
 use rusqlite::ErrorCode;
 use std::collections::BTreeSet;
 
+mod features;
 mod lanes;
 mod migrations;
 mod preferences;
