@@ -41,7 +41,8 @@ pub fn arb_file_tree(max_files: usize) -> impl Strategy<Value = BTreeMap<String,
 /// for: a few cases run by default, the full set under the feature.
 #[cfg(test)]
 mod git_props {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     use super::*;
     use crate::changes::{self, DiffOptions, FileStatus, TreeRange};
@@ -52,6 +53,45 @@ mod git_props {
         proptest::test_runner::Config {
             cases: if cfg!(feature = "slow-props") { 24 } else { 6 },
             ..proptest::test_runner::Config::default()
+        }
+    }
+
+    /// The caller's git state, for the isolation regression below: config
+    /// bytes, HEAD, every ref file (plus packed-refs) and the worktree
+    /// status. Everything is read by content so a helper that merely touches
+    /// the caller still counts as clean; a helper that writes into it cannot
+    /// escape the comparison.
+    #[derive(Debug, PartialEq, Eq)]
+    struct CallerState {
+        config: Vec<u8>,
+        head: Vec<u8>,
+        refs: Vec<(String, Vec<u8>)>,
+        status: String,
+    }
+
+    fn caller_snapshot(caller: &Path) -> CallerState {
+        let read = |path: &Path| std::fs::read(path).unwrap_or_default();
+        let mut refs: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut stack = vec![caller.join(".git/refs")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir)
+                .unwrap_or_else(|error| panic!("refs read {}: {error}", dir.display()))
+            {
+                let path = entry.expect("refs entry").path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    refs.push((path.to_string_lossy().into_owned(), read(&path)));
+                }
+            }
+        }
+        refs.push(("packed-refs".into(), read(&caller.join(".git/packed-refs"))));
+        refs.sort();
+        CallerState {
+            config: read(&caller.join(".git/config")),
+            head: read(&caller.join(".git/HEAD")),
+            refs,
+            status: git(caller, &["status", "--porcelain"]),
         }
     }
 
@@ -93,6 +133,96 @@ mod git_props {
         }
         git(repo, &["add", "-A"]);
         git(repo, &["write-tree"]).trim().to_string()
+    }
+
+    /// Isolation regression for the helpers above. `git rebase -x` run
+    /// inside a worktree exports `GIT_DIR` to every child it execs (hooks
+    /// export more of the same: `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+    /// `GIT_COMMON_DIR`), and Git obeys `GIT_DIR` over `-C` — an earlier
+    /// version of `git` here used plain `Command::new("git")`, so this
+    /// property's `init`, `config` and staging calls landed in the caller's
+    /// repository: it re-initialized the shared gitdir, flipped `core.bare`
+    /// to true and set the test identity in the caller's config. The test
+    /// reuses the fresh-child-process pattern of
+    /// `git::tests::inherited_git_dir_does_not_redirect_git`, because
+    /// environment changes are process-global and the harness runs tests in
+    /// threads: the child runs the property's exact helper steps with
+    /// `GIT_DIR` and friends pointed at a stand-in caller and requires the
+    /// caller (its HEAD, refs, config and worktree) to stay exactly as it
+    /// was, while every write lands in the temporary repository.
+    #[test]
+    fn temp_repo_helper_cannot_mutate_a_caller_when_git_dir_points_at_it() {
+        const CALLER: &str = "PANOPTES_PROPS_CALLER_REPO";
+        if let Some(caller) = std::env::var_os(CALLER) {
+            let caller = PathBuf::from(caller);
+            let before = caller_snapshot(&caller);
+
+            // The property's own helper steps, run against a fresh temporary
+            // repository while the caller is the repository on the wire.
+            let repo = tempfile::tempdir().expect("temporary repository created");
+            git(repo.path(), &["init", "--quiet", "--initial-branch=trunk"]);
+            git(repo.path(), &["config", "user.name", "Props"]);
+            git(repo.path(), &["config", "user.email", "props@example.com"]);
+            let tree = materialize(
+                repo.path(),
+                &BTreeMap::new(),
+                &BTreeMap::from([("a.rs".to_string(), "line".to_string())]),
+            );
+
+            // The caller did not move: HEAD, refs, config and worktree are
+            // exactly what they were before the helper ran.
+            let after = caller_snapshot(&caller);
+            assert_eq!(
+                after, before,
+                "the helper wrote into the caller under redirected GIT_* env"
+            );
+
+            // And the writes went where the property wanted them instead.
+            let temp_config =
+                std::fs::read_to_string(repo.path().join(".git/config")).expect("config read");
+            assert!(
+                temp_config.contains("props@example.com"),
+                "the test identity never reached the temporary repository"
+            );
+            assert_eq!(
+                git(repo.path(), &["cat-file", "-t", tree.trim()]).trim(),
+                "tree",
+                "the recorded tree is not in the temporary repository's object store"
+            );
+            return;
+        }
+
+        // Parent process: a committed stand-in caller with its own identity,
+        // handed to the child as the repository the leaked env points at.
+        let root = tempfile::tempdir().expect("caller sandbox created");
+        let caller = root.path().join("caller");
+        std::fs::create_dir_all(&caller).expect("caller directory created");
+        git(&caller, &["init", "--quiet", "--initial-branch=trunk"]);
+        git(&caller, &["config", "user.name", "Caller"]);
+        git(&caller, &["config", "user.email", "caller@example.com"]);
+        std::fs::write(caller.join("kept.rs"), "kept\n").expect("file written");
+        git(&caller, &["add", "-A"]);
+        git(&caller, &["commit", "--quiet", "-m", "stand-in"]);
+
+        let test = concat!(
+            "test_support::git_props::",
+            "temp_repo_helper_cannot_mutate_a_caller_when_git_dir_points_at_it"
+        );
+        let result = Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", test, "--test-threads=1"])
+            .env(CALLER, &caller)
+            .env("GIT_DIR", caller.join(".git"))
+            .env("GIT_WORK_TREE", &caller)
+            .env("GIT_INDEX_FILE", caller.join(".git/index"))
+            .env("GIT_COMMON_DIR", caller.join(".git"))
+            .output()
+            .expect("child test started");
+        assert!(
+            result.status.success(),
+            "child failed:\n{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
 
     proptest! {
