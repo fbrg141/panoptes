@@ -9,6 +9,7 @@ use std::process::Output;
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::git::trees::{MergeResult, merge_trees};
 use crate::lanes;
 use crate::store::{Lane, LaneState, Project};
 
@@ -383,78 +384,16 @@ pub fn base_review(repo: &Path, base_branch: &str, range: &TreeRange) -> BaseRev
     }
 }
 
-/// Gives the reviewed tree a commit identity for merge-tree without creating
-/// a ref or depending on the user's identity/signing configuration.
-fn review_commit(repo: &Path, range: &TreeRange) -> anyhow::Result<String> {
-    let mut command = crate::git::command();
-    command
-        .arg("-C")
-        .arg(repo)
-        .args([
-            "-c",
-            "commit.gpgsign=false",
-            "commit-tree",
-            &range.to,
-            "-p",
-            &range.from,
-            "-m",
-            "Panoptes review snapshot",
-        ])
-        .env("GIT_AUTHOR_NAME", "Panoptes")
-        .env("GIT_AUTHOR_EMAIL", "panoptes@localhost")
-        .env("GIT_COMMITTER_NAME", "Panoptes")
-        .env("GIT_COMMITTER_EMAIL", "panoptes@localhost");
-    let output = crate::git::output(&mut command, None)?;
-    if !output.status.success() {
-        bail!(
-            "git commit-tree failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
+/// A read-only three-way merge of the reviewed tree over the current base.
+/// The preview reports conflicts only; the merged tree never reaches the
+/// user's worktree, index or refs.
 fn merge_preview(repo: &Path, range: &TreeRange, base_tip: &str) -> anyhow::Result<MergePreview> {
-    let lane = review_commit(repo, range)?;
-    let merge_base = format!("--merge-base={}", range.from);
-    let output = git_output(
-        repo,
-        &[
-            "merge-tree",
-            "--write-tree",
-            "--name-only",
-            "-z",
-            &merge_base,
-            base_tip,
-            &lane,
-        ],
-        &[],
-    )?;
-    match output.status.code() {
-        Some(0) => Ok(MergePreview::Clean),
-        Some(1) => {
-            let files = parse_merge_conflicts(&String::from_utf8_lossy(&output.stdout));
-            if files.is_empty() {
-                bail!("git merge-tree reported a conflict without naming its files");
-            }
-            Ok(MergePreview::Conflicts(files))
-        }
-        _ => bail!(
-            "git merge-tree failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ),
+    let base = resolve(repo, &format!("{}^{{tree}}", range.from))?;
+    let ours = resolve(repo, &format!("{base_tip}^{{tree}}"))?;
+    match merge_trees(repo, &base, &ours, &range.to)? {
+        MergeResult::Clean { .. } => Ok(MergePreview::Clean),
+        MergeResult::Conflicts { files, .. } => Ok(MergePreview::Conflicts(files)),
     }
-}
-
-/// With `-z`, the first record is the result tree and conflict paths follow
-/// it until an empty record introduces the optional diagnostic messages.
-fn parse_merge_conflicts(output: &str) -> Vec<String> {
-    let mut records = output.split('\0');
-    records.next();
-    records
-        .take_while(|record| !record.is_empty())
-        .map(ToString::to_string)
-        .collect()
 }
 
 #[derive(Debug, Clone, Copy)]
