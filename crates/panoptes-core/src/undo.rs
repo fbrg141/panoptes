@@ -543,8 +543,10 @@ fn set_executable(_target: &Path, _executable: bool) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashSet};
     use std::path::{Path, PathBuf};
+
+    use proptest::prelude::*;
 
     use super::*;
     use crate::git::trees::TreeChangeKind;
@@ -1581,5 +1583,219 @@ mod tests {
 
         assert!(error.to_string().contains("nested repository"), "{error}");
         assert!(!fixture.path().join("vendor").exists());
+    }
+
+    /// A generated edit history: the files the history starts from, one turn
+    /// per generated path, and a path outside every turn that the user edits
+    /// between turns. The paths are distinct by construction, so every merge
+    /// in these properties is the clean case the engine covers, and a turn's
+    /// effect is always known exactly.
+    #[derive(Debug)]
+    struct Scenario {
+        base: BTreeMap<String, String>,
+        turns: Vec<(String, Option<String>)>,
+        user: (String, String),
+    }
+
+    /// Three to five distinct paths: all but the last two carry the turns, the
+    /// second to last is a file no turn names, and the last is the user's.
+    fn arb_scenario() -> impl Strategy<Value = Scenario> {
+        prop::collection::hash_set(crate::test_support::arb_path(), 3..=5).prop_flat_map(|paths| {
+            let mut paths: Vec<String> = paths.into_iter().collect();
+            paths.sort();
+            let count = paths.len();
+            (
+                prop::collection::vec((any::<bool>(), crate::test_support::arb_file_body()), count),
+                prop::collection::vec(
+                    (any::<bool>(), crate::test_support::arb_file_body()),
+                    count - 2,
+                ),
+            )
+                .prop_map(move |(base_spec, turn_specs)| {
+                    let mut base = BTreeMap::new();
+                    for (index, (present, body)) in base_spec.iter().enumerate() {
+                        // The file no turn names is always there, so every
+                        // history has a path outside its turns to compare.
+                        if *present || index + 2 == count {
+                            base.insert(paths[index].clone(), body.clone());
+                        }
+                    }
+                    let mut turns = Vec::new();
+                    for (index, (writes, body)) in turn_specs.iter().enumerate() {
+                        let path = paths[index].clone();
+                        // A turn writes its path, or deletes the file it
+                        // found there; a path the base lacks gets a body.
+                        let edit = if *writes || !base.contains_key(&path) {
+                            Some(body.clone())
+                        } else {
+                            None
+                        };
+                        turns.push((path, edit));
+                    }
+                    let user = (
+                        paths[count - 1].clone(),
+                        format!("{}\nuser", base_spec[count - 1].1),
+                    );
+                    Scenario { base, turns, user }
+                })
+        })
+    }
+
+    /// Writes the scenario into the fixture as a committed base plus one turn
+    /// per edit, the user's edit landing after the first turn's snapshot so no
+    /// turn contains it. Returns the turns' `(before, after)` pairs.
+    fn build_history(fixture: &Fixture, scenario: &Scenario) -> Vec<(String, String)> {
+        for (path, body) in &scenario.base {
+            fixture.write(path, body);
+        }
+        fixture.commit("base");
+        let mut turns = Vec::new();
+        for (index, (path, edit)) in scenario.turns.iter().enumerate() {
+            // A lane records a turn's before tree when the turn starts, so a
+            // user edit made between turns is in the next turn's before tree
+            // and is not one of its changes.
+            let before = fixture.snapshot();
+            match edit {
+                Some(body) => fixture.write(path, body),
+                None => fixture.remove(path),
+            }
+            let after = fixture.snapshot();
+            turns.push((before, after));
+            if index == 0 {
+                fixture.write(&scenario.user.0, &scenario.user.1);
+            }
+        }
+        turns
+    }
+
+    /// Plans and applies a clean undo, the way the service will. A conflict
+    /// here means the scenario generator built overlapping turns, which is a
+    /// bug in the property and not in the engine.
+    fn planned_and_applied(fixture: &Fixture, turns: &[(String, String)]) -> RevertPlan {
+        let plan = plan_revert(fixture.path(), fixture.path(), turns).expect("a plan");
+        assert!(
+            plan.is_clean(),
+            "a distinct-path history conflicted on {:?}",
+            plan.conflicts
+        );
+        let applied = apply_plan(fixture.path(), &plan).expect("an applied plan");
+        assert!(matches!(applied, Applied::Wrote { .. }), "{applied:?}");
+        plan
+    }
+
+    /// The worktree as text files, for comparing against a replayed history.
+    fn text_files(disk: &BTreeMap<String, Disk>) -> BTreeMap<String, String> {
+        disk.iter()
+            .map(|(path, entry)| match entry {
+                Disk::File(bytes) => (
+                    path.clone(),
+                    String::from_utf8(bytes.clone()).expect("a generated file is text"),
+                ),
+                Disk::Symlink(target) => panic!("unexpected symlink {path} -> {target}"),
+            })
+            .collect()
+    }
+
+    /// An undo case writes a committed history, snapshots two or three turns,
+    /// merges each of them and applies the result, all through real git; four
+    /// cases run by default and the full set under `slow-props`.
+    fn case_config() -> proptest::test_runner::Config {
+        proptest::test_runner::Config {
+            cases: if cfg!(feature = "slow-props") { 24 } else { 4 },
+            ..proptest::test_runner::Config::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(case_config())]
+
+        /// Undo then restore: recording the pre-undo tree as the restore point
+        /// and merging it back gives exactly the tree the worktree held.
+        #[test]
+        fn undo_then_restore_returns_the_exact_pre_undo_tree(scenario in arb_scenario()) {
+            let fixture = Fixture::new();
+            let turns = build_history(&fixture, &scenario);
+            let plan = planned_and_applied(&fixture, &turns);
+            let current = fixture.snapshot();
+            prop_assert_eq!(&current, &plan.result_tree);
+
+            // The service records the worktree's pre-undo tree as the restore
+            // point; merging it back must return to exactly that tree.
+            let restored = merge_trees(fixture.path(), &plan.result_tree, &current, &plan.current_tree)
+                .expect("a restore merge");
+
+            match restored {
+                MergeResult::Clean { tree } => prop_assert_eq!(tree, plan.current_tree.clone()),
+                MergeResult::Conflicts { files, .. } => {
+                    prop_assert!(false, "the restore conflicted on {:?}", files);
+                }
+            }
+        }
+
+        #[test]
+        fn undo_leaves_files_no_turn_touched_unchanged(scenario in arb_scenario()) {
+            let fixture = Fixture::new();
+            let turns = build_history(&fixture, &scenario);
+            let touched = scenario
+                .turns
+                .iter()
+                .map(|(path, _)| path.as_str())
+                .collect::<HashSet<_>>();
+            let before = fixture.disk();
+
+            planned_and_applied(&fixture, &turns);
+
+            let after = fixture.disk();
+            for (path, entry) in &before {
+                if !touched.contains(path.as_str()) {
+                    prop_assert_eq!(
+                        after.get(path),
+                        Some(entry),
+                        "{} changed without a turn naming it",
+                        path
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn undo_keeps_a_user_edit_made_between_turns(scenario in arb_scenario()) {
+            let fixture = Fixture::new();
+            let turns = build_history(&fixture, &scenario);
+
+            planned_and_applied(&fixture, &turns);
+
+            let disk = fixture.disk();
+            prop_assert_eq!(
+                disk.get(&scenario.user.0),
+                Some(&Disk::File(scenario.user.1.clone().into_bytes())),
+                "the user's edit to {} was lost",
+                scenario.user.0
+            );
+        }
+
+        #[test]
+        fn undo_of_one_turn_equals_the_history_replayed_without_it(scenario in arb_scenario()) {
+            let fixture = Fixture::new();
+            let turns = build_history(&fixture, &scenario);
+
+            planned_and_applied(&fixture, &turns[..1]);
+
+            // The first turn is the one the replay leaves out; the ones after
+            // it run as they did.
+            let mut expected = scenario.base.clone();
+            for (path, edit) in &scenario.turns[1..] {
+                match edit {
+                    Some(body) => {
+                        expected.insert(path.clone(), body.clone());
+                    }
+                    None => {
+                        expected.remove(path);
+                    }
+                }
+            }
+            expected.insert(scenario.user.0.clone(), scenario.user.1.clone());
+            prop_assert_eq!(text_files(&fixture.disk()), expected);
+        }
     }
 }
