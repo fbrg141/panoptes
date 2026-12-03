@@ -10,3 +10,5 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 node --test crates/panoptes-pi/src/*.test.js
 sh scripts/test-commit-msg.sh
+sh scripts/check-escapes.sh
+sh scripts/test-check-escapes.sh
