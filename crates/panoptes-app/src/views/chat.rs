@@ -368,6 +368,7 @@ impl Render for ChatPane {
         let warning = unguarded && !state.preferences.permission_warning_dismissed;
         let preview = state.previews.contains(&self.key);
         let session = state.session(&self.key).cloned();
+        let checkpoints = state.turns.get(&self.key);
         let turns = conversation.map(build_turns).unwrap_or_default();
         let notices = conversation.map(|c| c.notices.clone()).unwrap_or_default();
         let exited = conversation.and_then(|c| c.exited.clone());
@@ -446,6 +447,7 @@ impl Render for ChatPane {
             on_image,
             approval: &approval,
             sent_turn: self.sent_turn.as_deref(),
+            checkpoints,
         };
         let hidden = turns.len().saturating_sub(self.shown);
 

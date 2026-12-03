@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use panoptes_core::cleanup::LaneCleanup;
-use panoptes_core::features::FeatureFlag;
+use panoptes_core::features::{Feature, FeatureFlag};
 use panoptes_core::files::Attachment;
 use panoptes_core::lanes::{ArchiveStrategy, BranchRecovery};
 use panoptes_core::service::{
@@ -31,6 +31,7 @@ use crate::model::format::now_ms;
 use crate::model::notify;
 use crate::model::review::{HunkRequest, ReviewFileId, ReviewState};
 use crate::model::sidebar::Folders;
+use crate::model::turns::TurnCheckpoints;
 
 /// What a composer holds: its text, attachments and picked mentions.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -70,6 +71,7 @@ pub struct ArchiveLanesResult {
 pub enum Effect {
     Refresh,
     RefreshReview(i64),
+    RefreshTurns(String),
     ReloadHistory(String),
     LoadSettings(String),
 }
@@ -93,6 +95,9 @@ pub struct State {
     pub previews: HashSet<String>,
     /// Lane review data and presentation state, keyed by lane.
     pub reviews: HashMap<i64, ReviewState>,
+    /// Which lane turn opened each prompt, keyed by session: what a
+    /// transcript turn names its checkpoint by.
+    pub turns: HashMap<String, TurnCheckpoints>,
     /// A failed first open, shown in its pane instead of loading forever.
     pub open_errors: HashMap<String, String>,
     /// Each open session's status, as the backend reports it.
@@ -129,6 +134,7 @@ impl Default for State {
             unguarded_tools: HashMap::new(),
             previews: HashSet::new(),
             reviews: HashMap::new(),
+            turns: HashMap::new(),
             open_errors: HashMap::new(),
             statuses: HashMap::new(),
             sending: HashSet::new(),
@@ -167,6 +173,14 @@ impl State {
             .get(key)
             .copied()
             .unwrap_or(SessionStatus::Idle)
+    }
+
+    /// Whether a step of the revamp is switched on, as the service resolved
+    /// it. A flag that is off must leave the app behaving as it did.
+    pub fn feature(&self, feature: Feature) -> bool {
+        self.features
+            .iter()
+            .any(|flag| flag.name == feature.name() && flag.enabled)
     }
 
     pub fn session(&self, key: &str) -> Option<&Session> {
@@ -222,6 +236,8 @@ impl State {
         self.folders = folders;
         self.reviews
             .retain(|id, _| self.lanes.iter().any(|lane| &lane.id == id));
+        self.turns
+            .retain(|key, _| self.sessions.iter().any(|session| &session.key == key));
     }
 
     /// Takes an opened session as the active one. `epoch` is the one its
@@ -258,6 +274,7 @@ impl State {
     /// Drops everything kept about a session that is no longer open.
     pub fn forget(&mut self, key: &str) {
         self.conversations.remove(key);
+        self.turns.remove(key);
         self.unguarded_tools.remove(key);
         self.previews.remove(key);
         self.open_errors.remove(key);
@@ -300,12 +317,21 @@ impl State {
             // The history is authoritative; it keeps the ids the run streamed
             // under. The run also moved the context use.
             HarnessEvent::RunSettled { .. } => {
+                // A run that settled is what gives its turn its after
+                // snapshot, so the transcript's checkpoints are read again.
+                // A conversation with no lane has no turns to name.
+                let turns = self
+                    .session(&key)
+                    .and_then(|session| session.lane_id)
+                    .filter(|_| self.feature(Feature::TurnUndo))
+                    .map(|_| Effect::RefreshTurns(key.clone()));
                 let mut effects = vec![
                     Effect::ReloadHistory(key.clone()),
                     Effect::LoadSettings(key),
                     Effect::Refresh,
                 ];
                 effects.extend(review_lane.map(Effect::RefreshReview));
+                effects.extend(turns);
                 effects
             }
             HarnessEvent::Exited { .. } | HarnessEvent::TitleChanged { .. } => {
@@ -599,10 +625,38 @@ impl AppStore {
             match effect {
                 Effect::Refresh => self.refresh(cx).detach(),
                 Effect::RefreshReview(lane_id) => self.refresh_review(lane_id, cx).detach(),
+                Effect::RefreshTurns(key) => self.refresh_turns(key, cx).detach(),
                 Effect::ReloadHistory(key) => self.reload_history(key, cx),
                 Effect::LoadSettings(key) => self.load_settings(key, cx),
             }
         }
+    }
+
+    /// Reads the session's lane turns, so each transcript turn can name its
+    /// checkpoint. Only the undo flag asks for them, and nothing else changes
+    /// while it is off.
+    pub fn refresh_turns(&mut self, key: String, cx: &mut Context<Self>) -> Task<Option<()>> {
+        let generation = self
+            .state
+            .turns
+            .entry(key.clone())
+            .or_default()
+            .begin_refresh();
+        cx.notify();
+        let call_key = key.clone();
+        let turns = self
+            .backend
+            .run("turns", move |s| async move { s.turns(&call_key).await });
+        self.spawn(cx, turns, move |this, result, cx| {
+            let Ok(turns) = result else {
+                return;
+            };
+            if let Some(checkpoints) = this.state.turns.get_mut(&key)
+                && checkpoints.apply_refresh(generation, &turns)
+            {
+                cx.notify();
+            }
+        })
     }
 
     pub fn on_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
@@ -690,6 +744,11 @@ impl AppStore {
     fn opened(&mut self, opened: OpenedSession, epoch: Option<u64>, cx: &mut Context<Self>) {
         let key = opened.key.clone();
         self.state.adopt_opened(opened, epoch);
+        // A window that opens onto a lane with settled turns catches up on
+        // their checkpoints without waiting for the next run.
+        if self.state.feature(Feature::TurnUndo) {
+            self.refresh_turns(key.clone(), cx).detach();
+        }
         self.load_settings(key, cx);
     }
 
@@ -1888,9 +1947,53 @@ mod tests {
     fn forgetting_a_session_clears_what_was_kept() {
         let mut state = State::default();
         state.adopt_opened(opened("k", Vec::new()), None);
+        state.turns.insert("k".into(), TurnCheckpoints::default());
         state.forget("k");
         assert!(state.active_key.is_none());
         assert!(state.conversations.is_empty());
+        assert!(state.turns.is_empty());
+    }
+
+    #[::core::prelude::v1::test]
+    fn only_the_undo_flag_asks_a_settled_lane_run_for_its_turns() {
+        let mut state = State::default();
+        let mut lane_session = session("k");
+        lane_session.lane_id = Some(7);
+        state.sessions = vec![lane_session];
+        // Off, a settled run asks for exactly what it asked for before.
+        let effects = state.on_event(event("k", HarnessEvent::RunSettled { aborted: false }));
+        assert!(!effects.contains(&Effect::RefreshTurns("k".into())));
+
+        state.features = vec![FeatureFlag {
+            name: Feature::TurnUndo.name(),
+            label: Feature::TurnUndo.label(),
+            detail: Feature::TurnUndo.detail(),
+            enabled: true,
+        }];
+        let effects = state.on_event(event("k", HarnessEvent::RunSettled { aborted: false }));
+        assert_eq!(effects.last(), Some(&Effect::RefreshTurns("k".into())));
+
+        // A conversation with no lane has no turn to name, so nothing is read.
+        state.sessions = vec![session("k")];
+        let effects = state.on_event(event("k", HarnessEvent::RunSettled { aborted: false }));
+        assert!(!effects.contains(&Effect::RefreshTurns("k".into())));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_listing_drops_turns_of_sessions_it_no_longer_holds() {
+        let mut state = State::default();
+        state.turns.insert("k".into(), TurnCheckpoints::default());
+        state.apply_listing(
+            Listing {
+                sessions: vec![session("other")],
+                projects: Vec::new(),
+                lanes: Vec::new(),
+                navigation: Vec::new(),
+                errors: Vec::new(),
+            },
+            Folders::default(),
+        );
+        assert!(state.turns.is_empty());
     }
 
     #[::core::prelude::v1::test]

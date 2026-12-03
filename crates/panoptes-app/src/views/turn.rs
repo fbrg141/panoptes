@@ -18,8 +18,8 @@ use crate::ds::{Button, LoopState, Type as _, icon, loop_mark, status_pill};
 use crate::model::diff::{DiffLine, LineKind, diff_stat, edit_diff};
 use crate::model::format::local_time;
 use crate::model::turns::{
-    Step, ToolStep, Turn, answer_text, edits_of, format_duration, group_label, output_text,
-    summarize_work, tool_images,
+    Step, ToolStep, Turn, TurnCheckpoints, answer_text, edits_of, format_duration, group_label,
+    output_text, summarize_work, tool_images,
 };
 use crate::model::usage::turn_usage_parts;
 use crate::theme::{FONT_MONO, Palette};
@@ -72,6 +72,9 @@ pub struct Ctx<'a> {
     pub approval: &'a dyn Fn(&Approval) -> AnyElement,
     /// The newly sent turn whose prompt rises in from the composer.
     pub sent_turn: Option<&'a str>,
+    /// Which lane turn opened each prompt message, once the lane's turns have
+    /// been read.
+    pub checkpoints: Option<&'a TurnCheckpoints>,
 }
 
 impl Ctx<'_> {
@@ -948,6 +951,12 @@ fn footer(turn: &Turn, group: SharedString, ctx: &Ctx) -> Option<AnyElement> {
         if let Some(end) = turn.ended_at {
             parts.push(format_duration(end - start));
         }
+    }
+    if let Some(number) = ctx
+        .checkpoints
+        .and_then(|checkpoints| checkpoints.checkpoint(&turn.key))
+    {
+        parts.push(format!("Turn {number}"));
     }
     if let Some(usage) = &turn.usage {
         parts.extend(turn_usage_parts(usage));
