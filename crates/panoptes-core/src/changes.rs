@@ -2,14 +2,14 @@
 //! files through the existing private index; no command here writes the user's
 //! worktree, index, branches or configuration.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Output;
 
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::git::trees::{MergeResult, merge_trees};
+use crate::git::trees::{MergeResult, TreeChangeKind, changed_paths, merge_trees};
 use crate::lanes;
 use crate::store::{Lane, LaneState, Project};
 
@@ -211,7 +211,7 @@ fn diff_paths(
     let raw = diff_metadata(repo, range, "--raw", paths)?;
     let numstat = diff_metadata(repo, range, "--numstat", paths)?;
     let counts = parse_numstat(&numstat)?;
-    let mut files = parse_raw(&raw)?;
+    let mut files = change_list(repo, range, paths, parse_raw_metadata(&raw)?)?;
     let sizes = blob_sizes(repo, &files)?;
     let mut totals = ChangeTotals {
         files: files.len(),
@@ -267,12 +267,11 @@ pub fn hunks(
     // Git pairs a rename only when both of its paths are in the pathspec, so
     // the old path comes from the unscoped listing first. Scoping to the new
     // path alone would show a renamed file as added, every line new.
-    let listed = parse_raw(&diff_metadata(repo, range, "--raw", &[])?)?;
-    let old_path = listed
-        .into_iter()
-        .find(|file| file.path == path)
+    let old_path = parse_raw_metadata(&diff_metadata(repo, range, "--raw", &[])?)?
+        .get(path)
         .context("That file is not in this change range")?
-        .old_path;
+        .old_path
+        .clone();
     let mut paths = vec![path];
     paths.extend(old_path.as_deref());
     let changes = diff_paths(repo, range, opts, &paths)?;
@@ -439,24 +438,26 @@ fn parse_numstat(output: &str) -> anyhow::Result<HashMap<(Option<String>, String
     Ok(counts)
 }
 
-fn parse_raw(output: &str) -> anyhow::Result<Vec<FileChange>> {
+/// What the raw diff format holds that a name and a status do not: the blob
+/// ids the size check reads, and the old path of a rename, which the change
+/// list shows as one renamed row rather than a delete and an add.
+struct RawMetadata {
+    old_path: Option<String>,
+    blob: BlobIds,
+}
+
+fn parse_raw_metadata(output: &str) -> anyhow::Result<HashMap<String, RawMetadata>> {
     let mut records = output.split('\0').filter(|record| !record.is_empty());
-    let mut files = Vec::new();
-    while let Some(metadata) = records.next() {
-        let fields = metadata.split_whitespace().collect::<Vec<_>>();
+    let mut metadata = HashMap::new();
+    while let Some(record) = records.next() {
+        let fields = record.split_whitespace().collect::<Vec<_>>();
         if fields.len() != 5 || !fields[0].starts_with(':') {
             bail!("Could not read git raw diff record");
         }
         let status = fields[4].chars().next().context("Missing diff status")?;
-        let (status, old_path) = match status {
-            'A' => (FileStatus::Added, None),
-            'M' => (FileStatus::Modified, None),
-            'D' => (FileStatus::Deleted, None),
-            'T' => (FileStatus::TypeChanged, None),
-            'R' | 'C' => (
-                FileStatus::Renamed,
-                Some(records.next().context("Missing rename's old path")?.into()),
-            ),
+        let old_path = match status {
+            'A' | 'M' | 'D' | 'T' => None,
+            'R' | 'C' => Some(records.next().context("Missing rename's old path")?.into()),
             other => bail!("Unsupported git diff status {other}"),
         };
         let path = records.next().context("Missing diff path")?.into();
@@ -467,21 +468,76 @@ fn parse_raw(output: &str) -> anyhow::Result<Vec<FileChange>> {
                 Some(id.to_string())
             }
         };
-        files.push(FileChange {
+        metadata.insert(
             path,
-            old_path,
+            RawMetadata {
+                old_path,
+                blob: BlobIds {
+                    before: blob(fields[2]),
+                    after: blob(fields[3]),
+                },
+            },
+        );
+    }
+    Ok(metadata)
+}
+
+/// The change list for a range, scoped to literal `paths` when they are given.
+///
+/// `changed_paths` names every path the two trees differ by and how it differs,
+/// and the raw metadata fills in what a name and a status cannot carry: blob
+/// ids and the old path of a rename. A rename reaches the list as one deleted
+/// and one added path, so the pair is rejoined on the renamed row that names
+/// both.
+fn change_list(
+    repo: &Path,
+    range: &TreeRange,
+    paths: &[&str],
+    mut metadata: HashMap<String, RawMetadata>,
+) -> anyhow::Result<Vec<FileChange>> {
+    let renamed = metadata
+        .values()
+        .filter_map(|raw| raw.old_path.clone())
+        .collect::<HashSet<_>>();
+    let mut files = Vec::new();
+    for change in changed_paths(repo, &range.from, &range.to)? {
+        if !paths.is_empty() && !paths.contains(&change.path.as_str()) {
+            continue;
+        }
+        if renamed.contains(&change.path) {
+            continue;
+        }
+        let raw = metadata.remove(&change.path).with_context(|| {
+            format!("Git listed {} as changed but not in its diff", change.path)
+        })?;
+        let status = match raw.old_path {
+            Some(_) => FileStatus::Renamed,
+            None => status_of(change.kind),
+        };
+        files.push(FileChange {
+            path: change.path,
+            old_path: raw.old_path,
             status,
             added: 0,
             removed: 0,
             binary: false,
             too_large: false,
-            blob: BlobIds {
-                before: blob(fields[2]),
-                after: blob(fields[3]),
-            },
+            blob: raw.blob,
         });
     }
+    if let Some(path) = metadata.keys().next() {
+        bail!("Git listed {path} in its diff but not as a change");
+    }
     Ok(files)
+}
+
+fn status_of(kind: TreeChangeKind) -> FileStatus {
+    match kind {
+        TreeChangeKind::Added => FileStatus::Added,
+        TreeChangeKind::Modified => FileStatus::Modified,
+        TreeChangeKind::Deleted => FileStatus::Deleted,
+        TreeChangeKind::TypeChanged => FileStatus::TypeChanged,
+    }
 }
 
 fn blob_sizes(repo: &Path, files: &[FileChange]) -> anyhow::Result<HashMap<String, u64>> {

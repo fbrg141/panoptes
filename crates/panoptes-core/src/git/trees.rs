@@ -122,6 +122,74 @@ fn parse_merge_output(output: &str) -> anyhow::Result<(String, Vec<String>)> {
     Ok((tree, files))
 }
 
+/// How one path differs between two trees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TreeChangeKind {
+    Added,
+    Modified,
+    Deleted,
+    TypeChanged,
+}
+
+/// One path that differs between two trees. Renames are not detected, so a
+/// moved file is one deleted path and one added path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TreeChange {
+    pub(crate) path: String,
+    pub(crate) kind: TreeChangeKind,
+}
+
+/// The paths that differ between two trees, with their kind. Rename detection
+/// is off, whatever the user's `diff.renames` setting says, so the same pair of
+/// trees always gives the same list.
+pub(crate) fn changed_paths(
+    repo: &Path,
+    from_tree: &str,
+    to_tree: &str,
+) -> anyhow::Result<Vec<TreeChange>> {
+    let mut command = git(repo);
+    command.args([
+        "diff-tree",
+        "-r",
+        "-z",
+        "--name-status",
+        "--no-commit-id",
+        "--no-renames",
+        "--end-of-options",
+        from_tree,
+        to_tree,
+    ]);
+    let output = crate::git::output(&mut command, None).context("Could not run git diff-tree")?;
+    if !output.status.success() {
+        bail!(
+            "git diff-tree failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    parse_name_status(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// `-z --name-status` writes a status record and a path record per change.
+/// Without rename detection a tree diff reports added, modified, deleted and
+/// type-changed paths only; anything else is a reading Panoptes cannot vouch
+/// for.
+fn parse_name_status(output: &str) -> anyhow::Result<Vec<TreeChange>> {
+    let mut records = output.split('\0').filter(|record| !record.is_empty());
+    let mut changes = Vec::new();
+    while let Some(status) = records.next() {
+        let kind = match status {
+            "A" => TreeChangeKind::Added,
+            "M" => TreeChangeKind::Modified,
+            "D" => TreeChangeKind::Deleted,
+            "T" => TreeChangeKind::TypeChanged,
+            other => bail!("Unsupported git diff status {other}"),
+        };
+        let path = records.next().context("Missing diff path")?.to_string();
+        changes.push(TreeChange { path, kind });
+    }
+    Ok(changes)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -400,6 +468,54 @@ mod tests {
         assert_eq!(
             fixture.git(&["rev-parse", &format!("{commit}:a.txt")]),
             fixture.git(&["rev-parse", &format!("{tree}:a.txt")])
+        );
+    }
+
+    #[test]
+    fn changed_paths_names_each_change_and_reports_a_rename_as_add_and_delete() {
+        let fixture = Fixture::new();
+        fixture.write("modify.txt", "one\n");
+        fixture.write("delete.txt", "gone\n");
+        fixture.write("rename.txt", "rename me\n");
+        fixture.write("type.txt", "text\n");
+        fixture.commit("base");
+        let from = fixture.tree("trunk");
+        // A user's rename detection must not change what a change list means.
+        fixture.git(&["config", "diff.renames", "true"]);
+        fixture.write("modify.txt", "one\ntwo\n");
+        fixture.write("added.txt", "new\n");
+        fixture.remove("delete.txt");
+        fixture.git(&["mv", "rename.txt", "renamed.txt"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            fixture.remove("type.txt");
+            symlink("modify.txt", fixture.path().join("type.txt")).expect("a symlink");
+        }
+        fixture.commit("changed");
+        let to = fixture.tree("trunk");
+
+        let mut changes = changed_paths(fixture.path(), &from, &to)
+            .expect("a change list")
+            .into_iter()
+            .map(|change| (change.path, change.kind))
+            .collect::<Vec<_>>();
+        changes.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut expected = vec![
+            ("added.txt".to_string(), TreeChangeKind::Added),
+            ("delete.txt".to_string(), TreeChangeKind::Deleted),
+            ("modify.txt".to_string(), TreeChangeKind::Modified),
+            ("rename.txt".to_string(), TreeChangeKind::Deleted),
+            ("renamed.txt".to_string(), TreeChangeKind::Added),
+        ];
+        #[cfg(unix)]
+        expected.push(("type.txt".to_string(), TreeChangeKind::TypeChanged));
+        expected.sort_by(|left, right| left.0.cmp(&right.0));
+        assert_eq!(changes, expected);
+        assert!(
+            changed_paths(fixture.path(), &to, &to)
+                .expect("a change list")
+                .is_empty()
         );
     }
 }
