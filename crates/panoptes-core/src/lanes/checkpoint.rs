@@ -75,12 +75,19 @@ pub(super) fn gitlink_path(entry: &str) -> Option<&str> {
 /// The tree of the worktree as it is on disk, tracked and untracked files
 /// alike, written through a private copy of the index.
 pub(crate) fn snapshot_tree(path: &Path, lane: &Lane) -> anyhow::Result<String> {
+    snapshot_tree_tagged(path, &lane.id.to_string())
+}
+
+/// The same snapshot for a caller that has no lane to name it, such as the
+/// undo engine planning against a worktree it was handed. `tag` only
+/// discriminates the private index copy between concurrent snapshots in one
+/// process; it never reaches a ref, a commit or the real index.
+pub(crate) fn snapshot_tree_tagged(path: &Path, tag: &str) -> anyhow::Result<String> {
     let index = git_path(path, "index")?;
     let invocation = SNAPSHOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temporary = index.with_file_name(format!(
-        "panoptes-archive-{}-{}-{invocation}",
-        std::process::id(),
-        lane.id
+        "panoptes-archive-{}-{tag}-{invocation}",
+        std::process::id()
     ));
     let _temporary = TemporaryFile(temporary.clone());
     match std::fs::copy(&index, &temporary) {
