@@ -17,4 +17,5 @@ pub mod shell_path;
 pub mod store;
 #[cfg(test)]
 mod test_support;
+pub mod undo;
 pub mod writes;
