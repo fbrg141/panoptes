@@ -1,9 +1,12 @@
-//! Proptest strategies for harness events and messages. Dev-dependencies are
+//! Proptest strategies for harness events, messages and the session
+//! listings the sidebar reads. Dev-dependencies are
 //! visible only to a crate's own tests, so each test crate keeps the
 //! generator families it consumes: the file-tree strategies core tests use
 //! live in `panoptes-core/src/test_support.rs`.
 
 use proptest::prelude::*;
+
+use panoptes_core::service::Session;
 
 use panoptes_harness::{
     Approval, Block, DeltaKind, HarnessEvent, Message, NoticeLevel, PromptMode, Question,
@@ -346,4 +349,96 @@ pub fn arb_events(max: usize) -> impl Strategy<Value = Vec<HarnessEvent>> {
 /// The authoritative completed form of a streamed message.
 pub fn message_completed(message: Message) -> HarnessEvent {
     HarnessEvent::MessageCompleted { message }
+}
+
+/// One session in the sidebar's listing: Panoptes-owned fields are random,
+/// and ids may be absent the way unadopted conversations' are.
+fn arb_session() -> impl Strategy<Value = Session> {
+    (
+        small_text(),
+        proptest::option::of(1i64..100),
+        proptest::option::of(1i64..50),
+        prop::collection::vec(small_text(), 0..2),
+        0i64..10_000,
+        0i64..10_000,
+        0u32..500,
+        proptest::option::of("[a-z0-9]{1,4}"),
+        proptest::option::of(1i64..50),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+    )
+        .prop_map(
+            |(
+                title,
+                id,
+                lane_id,
+                tags,
+                created_at,
+                updated_at,
+                message_count,
+                parent_locator,
+                project_id,
+                pinned,
+                archived,
+                open,
+            )| {
+                Session {
+                    key: String::new(),
+                    id,
+                    lane_id,
+                    harness: "pi".to_string(),
+                    // Harness refs grow through adapters; generating them
+                    // changes nothing the sidebar reads.
+                    harness_ref: None,
+                    cwd: "/work".to_string(),
+                    title,
+                    tags,
+                    created_at,
+                    updated_at,
+                    message_count,
+                    parent_locator,
+                    project_root: "/work".to_string(),
+                    checkout: None,
+                    project_id,
+                    pinned,
+                    archived,
+                    open,
+                }
+            },
+        )
+}
+
+/// Up to `max` sessions with distinct keys: the sidebar's input is a set of
+/// sessions, and ordering properties may permute them freely.
+pub fn arb_sessions(max: usize) -> impl Strategy<Value = Vec<Session>> {
+    (0usize..=max).prop_flat_map(move |count| {
+        prop::collection::vec(arb_session(), count).prop_map(|sessions| {
+            sessions
+                .into_iter()
+                .enumerate()
+                .map(|(index, mut session)| {
+                    session.key = format!("s-{index}");
+                    session
+                })
+                .collect()
+        })
+    })
+}
+
+/// A session set and an independent permutation of it, for ordering
+/// properties that must see the same set in several input orders.
+pub fn arb_sessions_permuted(max: usize) -> impl Strategy<Value = (Vec<Session>, Vec<Session>)> {
+    arb_sessions(max).prop_flat_map(|sessions| {
+        let count = sessions.len();
+        let same = sessions.clone();
+        (
+            Just(sessions),
+            prop::collection::vec(0u64..1_000_000_000, count).prop_map(move |keys| {
+                let mut indexed: Vec<(u64, Session)> = keys.into_iter().zip(same.clone()).collect();
+                indexed.sort_by_key(|(key, _)| *key);
+                indexed.into_iter().map(|(_, session)| session).collect()
+            }),
+        )
+    })
 }
