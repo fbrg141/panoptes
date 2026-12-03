@@ -995,6 +995,8 @@ mod tests {
             .expect("the index")
             .modified()
             .expect("an index mtime");
+        let config = std::fs::read(fixture.path().join(".git/config")).expect("the configuration");
+        let stash = fixture.output(&["rev-parse", "--verify", "--quiet", "refs/stash"]);
 
         let plan = plan_revert(
             fixture.path(),
@@ -1043,6 +1045,19 @@ mod tests {
         );
         assert_eq!(fixture.status(), " M a.txt\n M c.txt");
         assert_eq!(fixture.snapshot(), plan.result_tree);
+        assert_eq!(
+            std::fs::read(fixture.path().join(".git/config")).expect("the configuration"),
+            config,
+            "the undo wrote the configuration"
+        );
+        assert_eq!(
+            fixture
+                .output(&["rev-parse", "--verify", "--quiet", "refs/stash"])
+                .status
+                .success(),
+            stash.status.success(),
+            "the undo wrote the stash"
+        );
     }
 
     #[test]
