@@ -25,6 +25,9 @@ async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["process", "io-util", "sync", "rt", "macros", "time", "fs"] }
+# Test-only: property tests (dev-dependencies of panoptes-core and
+# panoptes-app), reviewed under docs/dependencies.md.
+proptest = "1"
 panoptes-harness = { path = "crates/panoptes-harness" }
 panoptes-pi = { path = "crates/panoptes-pi" }
 panoptes-core = { path = "crates/panoptes-core" }

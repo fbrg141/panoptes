@@ -25,6 +25,7 @@ panoptes-pi.workspace = true
 gpui-kit = "=0.10.0"
 
 [dev-dependencies]
+proptest.workspace = true
 # Headless windows, so tests can drive real views with keystrokes. This is
 # the GPUI engine gpui-kit itself uses, pinned with it; only its test
 # platform is added.
