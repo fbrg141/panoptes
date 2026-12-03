@@ -191,6 +191,8 @@ pub fn primary_action(session: &Session, status: SessionStatus) -> bool {
 }
 
 /// The open root session, or the root most recently active when none is open.
+/// Picked by rank, so the same set of sessions names the same one however they
+/// are ordered.
 pub fn lane_main_session(sessions: &[Session]) -> Option<&Session> {
     let roots: Vec<&Session> = sessions
         .iter()
@@ -201,22 +203,17 @@ pub fn lane_main_session(sessions: &[Session]) -> Option<&Session> {
     } else {
         roots
     };
-    let mut best: Option<&Session> = None;
-    for session in candidates {
-        best = match best {
-            _ if session.open => Some(session),
-            Some(b) if b.open => Some(b),
-            Some(b)
-                if !(session.updated_at > b.updated_at
-                    || (session.updated_at == b.updated_at
-                        && session.id.unwrap_or(0) > b.id.unwrap_or(0))) =>
-            {
-                Some(b)
-            }
-            _ => Some(session),
-        };
-    }
-    best
+    candidates.into_iter().max_by(|a, b| {
+        main_rank(a)
+            .cmp(&main_rank(b))
+            .then_with(|| a.key.cmp(&b.key))
+    })
+}
+
+/// Open beats any closed session; otherwise the most recently active, and a
+/// stored id breaks equal timestamps.
+fn main_rank(session: &Session) -> (bool, i64, i64) {
+    (session.open, session.updated_at, session.id.unwrap_or(0))
 }
 
 /// The lane's live session that opening `session` would stop.
@@ -242,6 +239,7 @@ pub fn lane_resume_sessions(sessions: &[Session]) -> Vec<Session> {
         b.created_at
             .cmp(&a.created_at)
             .then(b.id.unwrap_or(0).cmp(&a.id.unwrap_or(0)))
+            .then(b.key.cmp(&a.key))
     });
     list
 }
@@ -839,5 +837,79 @@ pub(crate) mod tests {
                 "delete-lane"
             ]
         );
+    }
+    #[test]
+    fn two_open_roots_name_one_main_session_in_either_order() {
+        let mut earlier = session("open-old");
+        earlier.open = true;
+        earlier.updated_at = 100;
+        let mut later = session("open-new");
+        later.open = true;
+        later.updated_at = 200;
+        let forward = vec![earlier.clone(), later.clone()];
+        let first_pick = lane_main_session(&forward);
+        let first_key = first_pick.map(|picked| picked.key.clone());
+        let flipped = vec![later, earlier];
+        let flipped_pick = lane_main_session(&flipped);
+        let flipped_key = flipped_pick.map(|picked| picked.key.clone());
+        assert_eq!(first_key, flipped_key);
+        assert_eq!(first_key.as_deref(), Some("open-new"));
+        assert_eq!(first_pick, flipped_pick);
+    }
+
+    #[test]
+    fn resume_lists_with_equal_timestamps_and_no_store_ids_keep_one_order() {
+        let mut current = session("open-current");
+        current.open = true;
+        let first = session("resume-a");
+        let second = session("resume-b");
+        let straight = lane_resume_sessions(&[first.clone(), second.clone(), current.clone()]);
+        let flipped_input = vec![second.clone(), first, current];
+        assert_eq!(lane_resume_sessions(&flipped_input), straight);
+        assert_eq!(
+            straight
+                .iter()
+                .map(|listed| listed.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["resume-b", "resume-a"]
+        );
+    }
+
+    use proptest::prelude::*;
+    use std::collections::HashSet;
+
+    use crate::model::test_support as ts;
+
+    proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+
+        #[test]
+        fn resume_lists_show_every_session_once_in_one_order(
+            (original, permuted) in ts::arb_sessions_permuted(8),
+        ) {
+            let listed = lane_resume_sessions(&original);
+            prop_assert_eq!(lane_resume_sessions(&permuted), listed.clone());
+
+            let mut listed_keys = HashSet::new();
+            for session in &listed {
+                prop_assert!(
+                    listed_keys.insert(session.key.clone()),
+                    "{} is listed twice",
+                    session.key
+                );
+            }
+            let current = lane_main_session(&original).map(|session| session.key.clone());
+            for session in &original {
+                let wanted = session.parent_locator.is_none()
+                    && !session.archived
+                    && Some(&session.key) != current.as_ref();
+                prop_assert_eq!(
+                    listed_keys.contains(&session.key),
+                    wanted,
+                    "{} is listed exactly when wanted",
+                    session.key
+                );
+            }
+        }
     }
 }
