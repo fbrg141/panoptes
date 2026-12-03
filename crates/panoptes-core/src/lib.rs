@@ -6,6 +6,7 @@
 pub mod changes;
 pub mod cleanup;
 pub mod eventlog;
+pub mod features;
 pub mod files;
 pub mod git;
 pub mod lanes;
