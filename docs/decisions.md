@@ -2,10 +2,75 @@
 
 The durable choices that shape Panoptes, and why. Change one deliberately and
 record the change here. Current behaviour belongs in
-[domain-model.md](domain-model.md); the [product bet review](bets.md) holds the
-proposed direction and evidence. Implementation history, milestones, issue
+[domain-model.md](domain-model.md); the [bet review](bets.md) holds its outcome
+and the observation log. Implementation history, milestones, issue
 status and delivery commitment belong in GitHub, not in a second Markdown
 backlog.
+
+## Let agents loose without fear
+
+*Decided 2026-12-03 at the bet review. Supersedes [Observe Pi; do not
+orchestrate agents](#observe-pi-do-not-orchestrate-agents), [Make the lane the
+unit of work](#make-the-lane-the-unit-of-work) and [Review the product
+direction after real use](#review-the-product-direction-after-real-use).*
+
+Panoptes narrows to one promise: **let agents loose on your whole project,
+without fear**. It rests on three things, all built on the per-turn checkpoint
+layer that already exists:
+
+- **Nothing is permanent:** any single agent turn can be undone.
+- **One workspace over all your repos:** sessions run in your real checkouts.
+- **Silence means the agent's claims held:** claims like "tests pass" are
+  checked quietly; only a false claim shows anything.
+
+### Principles
+
+- **Absence of friction.** If ignoring a feature costs the user nothing, it
+  stays. If it makes the user do something first, it is out. No setup forms, no
+  required steps, no configuration that must be filled in.
+- **Observe and offer; never enforce agent behaviour.** Panoptes watches,
+  records and offers. It never blocks a run, never instructs the agent, never
+  injects text into the agent's context unless the user sends it. The one hard
+  rule is **read-only folders**, which the user sets.
+- **Silence is the default.** A true claim, a clean run and a calm workspace
+  look like nothing.
+- **Remove before adding.** Each step deletes something: lanes become
+  workspaces, worktrees become rare, cleanup goes away.
+- **Missing evidence stays visible.** An unavailable snapshot or check is
+  shown as unavailable, never as empty or passing.
+
+### The steps in order
+
+1. **Single-turn undo.** Undo any one turn (say turn 4 of 12) from its
+   checkpoint. Later turns, other sessions and the user's own edits stay. The
+   result docks above the input; ⌘Z restores. The agent gains the same
+   checkpoints as a rewind tool it *may* call to go back to where a wrong
+   idea came in, with a short why, carrying the user's edits along. The
+   agent's choice, never forced.
+2. **Workspaces replace lanes.** One long-lived multi-repo workspace —
+   folders, some read-only, set up once — with one main agent to start and
+   more on demand, sharing the main checkout. Side agents nest in a tree under
+   the agent that spawned them, collapsed by default, each with one status
+   optic showing the most urgent state in its subtree.
+3. **Silent claim checks.** When the agent claims "tests pass" or "it
+   builds", the repo's own commands run on that turn's exact code, across the
+   repos touched. True: nothing shown. False: one claim row and a failed
+   optic in the window and menu bar. Never blocks. Results go to the user
+   first; one keystroke forwards them to the agent, never automatically.
+4. **Lazy forks.** Parallel sessions in one checkout. On a write collision,
+   the session moves at a turn boundary to a private copy taken from the
+   checkpoint before the overlap, invisibly to the agent. Merge back: 3-way,
+   then structure-aware, then an agent combining both intents; the user
+   accepts or undoes. Then Panoptes subagents, started by any parent on any
+   harness or model, and harness subagents observed.
+
+The build goes in two phases: first undo, claim checks and a thin second
+harness adapter, then agent rewind, the lean mono look (pure black and bone,
+IBM Plex Mono chrome, colour only in the optics) and workspaces; lazy forks
+follow after a written go-ahead. Out of scope: remote execution,
+auto-merge to base branches, Panoptes subagents before fork spawning, any
+app-owned copy of harness sessions, cloud sync, telemetry that leaves the
+machine.
 
 ## One Rust app with a GPUI UI
 
@@ -68,7 +133,9 @@ installed-app data.
 
 ## Observe Pi; do not orchestrate agents
 
-*Decided 2026-11-11 (#225).*
+*Decided 2026-11-11 (#225). Superseded 2026-12-03 by [Let agents loose
+without fear](#let-agents-loose-without-fear), which gives Panoptes-owned
+subagents and an agent-initiated rewind tool.*
 
 Panoptes is a minimal desktop app for observing and presenting an agent's work.
 It does not plan tasks, delegate work or coordinate a team of agents. Harness
@@ -92,9 +159,15 @@ feature issues and milestones are planning artefacts, not approved work. New
 feature ideas go to the [observation log](bets.md#observation-log), except for
 a small fix for pain recorded there during daily use.
 
+The bet review closed this on 2026-12-03: the direction is now to let agents
+loose without fear. The narrow observer stance above holds no more.
+
 ## Make the lane the unit of work
 
-*Decided 2026-11-07; revised for retained session history on 2026-11-19.*
+*Decided 2026-11-07; revised for retained session history on 2026-11-19.
+Superseded 2026-12-03 by [Let agents
+loose without fear](#let-agents-loose-without-fear), whose workspace model
+replaces lanes as the unit of work.*
 
 A project wraps a local git repository. A lane owns a task, branch, worktree
 and session history. The lane survives any individual conversation and is the
@@ -169,7 +242,10 @@ what a few git plumbing operations already provide.
 
 ## Review the product direction after real use
 
-*Decided 2026-11-07; proposed track recorded 2026-11-27, pending #226.*
+*Decided 2026-11-07; proposed track recorded 2026-11-27, pending #226.
+Superseded 2026-12-03 by [Let agents loose without fear](#let-agents-loose-without-fear):
+the review happened then and chose that direction instead of the proposed
+track.*
 
 A dependable worktree-per-task spine is necessary but not a differentiator.
 Panoptes will confirm, reject or extend one coherent product direction from
@@ -178,11 +254,8 @@ observed daily use rather than build several partial bets.
 The proposed order is **depth first, completeness second, breadth third**:
 reviewable lanes, read-only visibility into harness-owned subagents, then
 project groups and user-initiated sessions at group, project or lane scope. The
-evidence and boundaries are in [bets.md](bets.md). GitHub milestones group
-proposed outcomes, while Project Status controls commitment: feature issues
-stay `Parked` until #226, even when a milestone names the proposed track. The
-third track would supersede the earlier rejection of groups and multi-repo
-work only after a deliberate decision.
+evidence and boundaries are in [bets.md](bets.md). The proposed track was
+dropped when the review concluded on 2026-12-03.
 
 ## Keep composer behaviour close to Pi
 
