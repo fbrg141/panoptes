@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use panoptes_core::cleanup::LaneCleanup;
+use panoptes_core::features::FeatureFlag;
 use panoptes_core::files::Attachment;
 use panoptes_core::lanes::{ArchiveStrategy, BranchRecovery};
 use panoptes_core::service::{
@@ -103,6 +104,8 @@ pub struct State {
     /// Models each open session can switch to, once asked for.
     pub models: HashMap<String, Vec<ModelInfo>>,
     pub preferences: Preferences,
+    /// Every feature flag with the value it resolves to, in Labs order.
+    pub features: Vec<FeatureFlag>,
     pub active_key: Option<String>,
     /// Problems listing sessions, one line per harness.
     pub list_errors: Vec<String>,
@@ -141,6 +144,7 @@ impl Default for State {
                 dark_mode: None,
                 font_size: panoptes_core::store::DEFAULT_FONT_SIZE,
             },
+            features: Vec::new(),
             active_key: None,
             list_errors: Vec::new(),
             error: None,
@@ -417,10 +421,13 @@ impl AppStore {
         let preferences = self
             .backend
             .run("preferences", |s| async move { s.preferences().await });
+        let features = self
+            .backend
+            .run("features", |s| async move { s.features().await });
         self.spawn(
             cx,
-            async move { (listing.await, preferences.await) },
-            |this, (listing, preferences), cx| {
+            async move { (listing.await, preferences.await, features.await) },
+            |this, (listing, preferences, features), cx| {
                 match listing {
                     Ok((listing, folders)) => {
                         this.state.apply_listing(listing, folders);
@@ -430,6 +437,10 @@ impl AppStore {
                 }
                 match preferences {
                     Ok(preferences) => this.state.preferences = preferences,
+                    Err(error) => this.fail(error, cx),
+                }
+                match features {
+                    Ok(features) => this.state.features = features,
                     Err(error) => this.fail(error, cx),
                 }
             },
@@ -1229,6 +1240,35 @@ impl AppStore {
         });
         self.spawn(cx, work, |this, result, cx| match result {
             Ok(()) => true,
+            Err(error) => {
+                this.fail(error, cx);
+                false
+            }
+        })
+        .detach();
+    }
+
+    /// Switches one flag. The click shows at once; the answer from the
+    /// backend replaces every flag, because the environment can override the
+    /// one that moved.
+    pub fn set_feature(&mut self, name: String, enabled: bool, cx: &mut Context<Self>) {
+        if let Some(flag) = self
+            .state
+            .features
+            .iter_mut()
+            .find(|flag| flag.name == name)
+        {
+            flag.enabled = enabled;
+        }
+        cx.notify();
+        let work = self.backend.run("set_feature", move |s| async move {
+            s.set_feature(name, enabled).await
+        });
+        self.spawn(cx, work, |this, result, cx| match result {
+            Ok(features) => {
+                this.state.features = features;
+                true
+            }
             Err(error) => {
                 this.fail(error, cx);
                 false

@@ -18,6 +18,9 @@ use crate::views::turn::ZoomedImage;
 pub enum Overlay {
     Search,
     Shortcuts,
+    /// The settings panel on its Labs tab, where the revamp's feature flags
+    /// are switched with ⌘K.
+    Labs,
     PaneSession {
         pane_id: String,
     },

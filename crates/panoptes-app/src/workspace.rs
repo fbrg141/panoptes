@@ -30,8 +30,8 @@ use crate::views::review::ReviewPane;
 use crate::views::settings::Settings;
 use crate::views::shortcuts::{
     self as keys, AddProject, CloseWindow, JumpToLatest, NewLane as NewLaneAction, NewLaneSession,
-    Search, Shortcuts, ShowShortcuts, SplitHorizontal, SplitVertical, ToggleReview, ZoomIn,
-    ZoomOut, ZoomReset,
+    OpenLabs, Search, Shortcuts, ShowShortcuts, SplitHorizontal, SplitVertical, ToggleReview,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::views::sidebar::{Sidebar, SidebarEvent};
 use crate::views::startup;
@@ -188,6 +188,7 @@ impl Workspace {
                 }
                 Overlay::Shortcuts => cx.new(|cx| Shortcuts::new(ui, window, cx)).into(),
                 Overlay::Settings => cx.new(|cx| Settings::new(store, ui, window, cx)).into(),
+                Overlay::Labs => cx.new(|cx| Settings::labs(store, ui, window, cx)).into(),
             };
             (overlay, view)
         });
@@ -711,6 +712,7 @@ impl Render for Workspace {
             .key_context(keys::CONTEXT)
             .track_focus(&self.focus)
             .on_action(open::<Search>(ui, Overlay::Search))
+            .on_action(open::<OpenLabs>(ui, Overlay::Labs))
             .on_action(open::<ShowShortcuts>(ui, Overlay::Shortcuts))
             .on_action(open::<NewLaneAction>(
                 ui,

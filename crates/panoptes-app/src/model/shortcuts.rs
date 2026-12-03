@@ -31,6 +31,7 @@ pub fn shortcut_groups() -> Vec<ShortcutGroup> {
                 entry("Split pane horizontally (stacked)", &["⌘/Ctrl", "⇧", "D"]),
                 entry("Review changes in current lane", &["Ctrl", "⇧", "R"]),
                 entry("Keyboard shortcuts", &["⌘", "/"]),
+                entry("Feature flags (Labs)", &["⌘", "K"]),
             ],
         },
         ShortcutGroup {
@@ -115,6 +116,18 @@ mod tests {
         let split = filter_shortcuts(shortcut_groups(), "split pane");
         assert_eq!(split[0].entries.len(), 2);
         assert!(filter_shortcuts(shortcut_groups(), "nothing like this").is_empty());
+    }
+
+    /// ⌘K opens the settings panel on Labs, where the revamp's flags are
+    /// switched (`cmd-k` in `views/shortcuts.rs`). This pins the cheatsheet
+    /// entry; change both together.
+    #[test]
+    fn the_feature_flags_are_a_keyboard_shortcut_away() {
+        let found = filter_shortcuts(shortcut_groups(), "flags labs");
+        assert_eq!(found.len(), 1);
+        let entry = &found[0].entries[0];
+        assert_eq!(entry.label, "Feature flags (Labs)");
+        assert_eq!(entry.keys, &["⌘", "K"]);
     }
 
     /// The composer offers the model menu on ⌘M (`cmd-m` in
