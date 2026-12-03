@@ -74,6 +74,10 @@ pub(super) const MIGRATIONS: &[Migration] = &[
         apply: v13_turn_checkpoints,
         committed: |_| {},
     },
+    Migration {
+        apply: v14_features,
+        committed: |_| {},
+    },
 ];
 
 fn v1_pins(tx: &Transaction, dir: &Path) -> anyhow::Result<()> {
@@ -320,6 +324,20 @@ fn v13_turn_checkpoints(tx: &Transaction, _: &Path) -> anyhow::Result<()> {
             FOREIGN KEY (lane_id, turn) REFERENCES turns (lane_id, turn) ON DELETE CASCADE
         ) STRICT;
         CREATE INDEX turns_by_lane ON turns (lane_id, turn);",
+    )?;
+    Ok(())
+}
+
+/// The revamp's feature flags, switched from Labs. Only flags the user chose
+/// have a row; a missing row means the compiled default applies, which keeps
+/// a store from older builds valid and lets a new flag ship without a
+/// migration of its own.
+fn v14_features(tx: &Transaction, _: &Path) -> anyhow::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE features (
+            name TEXT PRIMARY KEY,
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+        ) STRICT;",
     )?;
     Ok(())
 }

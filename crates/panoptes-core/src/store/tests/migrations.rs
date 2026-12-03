@@ -435,6 +435,77 @@ fn a_store_from_before_turns_keeps_its_lanes_and_sessions() {
     assert!(store.unfinished_turns().unwrap().is_empty());
 }
 
+/// A store from before feature flags keeps every row it had and gains an
+/// empty `features` table, which a fresh install would have started with.
+#[test]
+fn a_store_from_before_features_keeps_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (project, lane, session) = {
+        let store = Store::open_with(dir.path(), &MIGRATIONS[..MIGRATIONS.len() - 1]).unwrap();
+        store.set_pinned("pi:a", true).unwrap();
+        store
+            .save_profile(
+                None,
+                &ProfileInput {
+                    name: "Careful".into(),
+                    model_id: None,
+                    thinking_level: Some("high".into()),
+                    instructions: None,
+                },
+            )
+            .unwrap();
+        store.set_cleanup_idle_days(9).unwrap();
+        store
+            .set_notification(NotificationField::Sound, false)
+            .unwrap();
+        store.allow_action("lane:1", "write").unwrap();
+        let project = store
+            .add_project("/code/app", &settings("App", &[".env"]))
+            .unwrap();
+        let lane = store
+            .add_lane(&NewLane {
+                project_id: project.id,
+                name: "one".into(),
+                task: "Do one".into(),
+                branch: "panoptes/one".into(),
+                worktrees: vec![NewLaneWorktree {
+                    project_id: project.id,
+                    path: "/lanes/one/app".into(),
+                    main_checkout: false,
+                }],
+            })
+            .unwrap();
+        let session = store.add_session(lane.id, "pi").unwrap();
+        (project, lane, session)
+    };
+
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(version(dir.path()), MIGRATIONS.len() as u32);
+    assert_eq!(store.projects().unwrap(), [project]);
+    assert_eq!(store.lanes().unwrap(), [lane]);
+    assert_eq!(store.sessions().unwrap(), [session]);
+    assert_eq!(store.pinned().unwrap(), BTreeSet::from(["pi:a".into()]));
+    assert_eq!(store.allowed_actions("lane:1").unwrap(), ["write"]);
+    let preferences = store.preferences().unwrap();
+    assert_eq!(preferences.profiles.len(), 1);
+    assert_eq!(preferences.profiles[0].name, "Careful");
+    assert_eq!(preferences.cleanup_idle_days, 9);
+    assert!(!preferences.notifications.sound);
+    assert_eq!(count(&store, "features"), 0);
+    let backup = format!("panoptes.db.v{}.bak", MIGRATIONS.len() - 1);
+    assert!(dir.path().join(backup).exists());
+
+    // The step that followed works on the migrated store, and its row stays.
+    store.set_feature("turn_undo", true).unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(
+        store.stored_features().unwrap(),
+        [("turn_undo".to_string(), true)]
+    );
+    assert_eq!(version(dir.path()), MIGRATIONS.len() as u32);
+}
+
 #[test]
 fn a_v1_store_migrates_to_projects_and_lanes_and_keeps_its_pins() {
     let dir = tempfile::tempdir().unwrap();

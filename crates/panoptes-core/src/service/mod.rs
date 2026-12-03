@@ -35,6 +35,7 @@ mod cleanup;
 mod commands;
 mod error;
 mod events;
+mod features;
 mod forward;
 mod key;
 mod lanes;
@@ -76,6 +77,9 @@ pub struct Service {
     log: EventLog,
     /// Durable, lane-level before/after boundaries for writable runs.
     turns: turns::TurnCoordinator,
+    /// `PANOPTES_FEATURES` as read when this service was built, so one run's
+    /// overrides stay fixed while the app is up.
+    features_env: String,
     /// Where each working directory sits in git, so each is looked up once.
     locations: std::sync::Mutex<HashMap<String, Location>>,
     emit: Emit,
@@ -88,6 +92,20 @@ impl Service {
         lanes_root: PathBuf,
         emit: Emit,
     ) -> Self {
+        let features_env = std::env::var(crate::features::ENV).unwrap_or_default();
+        Self::with_features_env(harnesses, store, lanes_root, emit, features_env)
+    }
+
+    /// The same as [`Service::new`], with the flag overrides stated rather than
+    /// read from the process environment. A test says which environment it
+    /// means instead of depending on the shell that runs it.
+    pub fn with_features_env(
+        harnesses: Vec<Arc<dyn Harness>>,
+        store: Store,
+        lanes_root: PathBuf,
+        emit: Emit,
+        features_env: String,
+    ) -> Self {
         let shared_store = SharedStore::new(store);
         Self {
             registry: Registry::new(),
@@ -97,6 +115,7 @@ impl Service {
                 .collect(),
             store: shared_store.clone(),
             turns: turns::TurnCoordinator::new(shared_store),
+            features_env,
             lanes_root,
             lane_cancellations: Arc::default(),
             busy_lanes: Arc::default(),
