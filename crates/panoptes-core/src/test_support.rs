@@ -20,7 +20,7 @@ pub fn arb_path() -> impl Strategy<Value = String> {
 }
 
 /// A small text file: one to four non-empty lines.
-fn arb_file_body() -> impl Strategy<Value = String> {
+pub fn arb_file_body() -> impl Strategy<Value = String> {
     prop::collection::vec("[a-z]{1,8}", 1..5).prop_map(|lines| lines.join("\n"))
 }
 
