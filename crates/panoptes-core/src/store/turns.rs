@@ -378,29 +378,35 @@ impl Store {
         let mut result = self
             .conn
             .query_row(
-                "SELECT session_id, message_id, prompt, queued, started_at, settled_at, outcome
+                "SELECT turn, session_id, message_id, prompt, queued, started_at, settled_at, outcome
                  FROM turns WHERE lane_id = ?1 AND turn = ?2",
                 rusqlite::params![lane_id, turn],
-                |row| {
-                    let outcome: Option<String> = row.get(6)?;
-                    Ok(Turn {
-                        lane_id,
-                        turn,
-                        session_id: row.get(0)?,
-                        message_id: row.get(1)?,
-                        prompt: row.get(2)?,
-                        queued: row.get(3)?,
-                        started_at: row.get(4)?,
-                        settled_at: row.get(5)?,
-                        outcome: outcome.as_deref().map(TurnOutcome::from_sql).transpose()?,
-                        worktrees: Vec::new(),
-                    })
-                },
+                |row| turn_from_row(lane_id, row),
             )
             .optional()?
             .context("That turn no longer exists")?;
         result.worktrees = self.turn_worktrees(lane_id, turn)?;
         Ok(result)
+    }
+
+    /// Every turn of a lane, oldest first, each with its worktree snapshot
+    /// rows. Read-only: this is what the transcript and the undo preview name
+    /// as turns.
+    pub(crate) fn lane_turns(&self, lane_id: i64) -> anyhow::Result<Vec<Turn>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT turn, session_id, message_id, prompt, queued, started_at, settled_at, outcome
+             FROM turns WHERE lane_id = ?1 ORDER BY turn",
+        )?;
+        let turns = statement
+            .query_map([lane_id], |row| turn_from_row(lane_id, row))?
+            .collect::<Result<Vec<_>, _>>()?;
+        turns
+            .into_iter()
+            .map(|mut turn| {
+                turn.worktrees = self.turn_worktrees(lane_id, turn.turn)?;
+                Ok(turn)
+            })
+            .collect()
     }
 
     pub(crate) fn unfinished_turns(&self) -> anyhow::Result<Vec<Turn>> {
@@ -453,4 +459,21 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
+}
+
+/// One `turns` row without its worktrees, which are always read separately.
+fn turn_from_row(lane_id: i64, row: &rusqlite::Row<'_>) -> rusqlite::Result<Turn> {
+    let outcome: Option<String> = row.get(7)?;
+    Ok(Turn {
+        lane_id,
+        turn: row.get(0)?,
+        session_id: row.get(1)?,
+        message_id: row.get(2)?,
+        prompt: row.get(3)?,
+        queued: row.get(4)?,
+        started_at: row.get(5)?,
+        settled_at: row.get(6)?,
+        outcome: outcome.as_deref().map(TurnOutcome::from_sql).transpose()?,
+        worktrees: Vec::new(),
+    })
 }

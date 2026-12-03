@@ -21,6 +21,21 @@ async fn wait_for_turn(f: &Fixture, lane_id: i64, turn: u32, ready: impl Fn(&Tur
 }
 
 async fn complete(f: &Fixture, lane_id: i64, turn: u32, key: &str, text: &str, repo: &Path) {
+    let sink = f.harness.sinks.lock().unwrap()[0].clone();
+    complete_on(f, lane_id, turn, key, text, repo, &sink).await;
+}
+
+/// The same, through a given session's event sink, so a test with two
+/// sessions settles the turn of the lane it means.
+async fn complete_on(
+    f: &Fixture,
+    lane_id: i64,
+    turn: u32,
+    key: &str,
+    text: &str,
+    repo: &Path,
+    sink: &panoptes_harness::EventSink,
+) {
     assert_eq!(
         f.service
             .prompt(key, text.into(), Vec::new(), PromptMode::Start)
@@ -28,8 +43,14 @@ async fn complete(f: &Fixture, lane_id: i64, turn: u32, key: &str, text: &str, r
             .unwrap(),
         PromptOutcome::Started
     );
-    let sink = f.harness.sinks.lock().unwrap()[0].clone();
     sink.send(HarnessEvent::RunStarted).unwrap();
+    // A real run reports the prompt message it opened, which is the id the
+    // transcript knows the turn by.
+    sink.send(HarnessEvent::MessageStarted {
+        message_id: format!("u{turn}"),
+        role: panoptes_harness::Role::User,
+    })
+    .unwrap();
     settle().await;
     fs::write(repo.join(format!("agent-{turn}.txt")), "agent\n").unwrap();
     sink.send(HarnessEvent::RunSettled { aborted: false })
@@ -633,4 +654,188 @@ async fn startup_reconciles_an_interrupted_turn_and_removes_orphan_refs() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn two_prompts_in_a_lane_give_two_summaries_with_their_counts() {
+    let f = fixture(FakeHarness::default());
+    let (_code, lane) = lane_of(&f).await;
+    let opened = f.service.create(lane.id, "fake").await.unwrap();
+    let repo = PathBuf::from(&lane.worktrees[0].path);
+    complete(&f, lane.id, 1, &opened.key, "Fix login", &repo).await;
+    complete(&f, lane.id, 2, &opened.key, "Add tests", &repo).await;
+
+    let turns = f.service.turns(&opened.key).await.unwrap();
+    assert_eq!(
+        turns
+            .iter()
+            .map(|turn| (turn.lane_id, turn.turn, turn.message_id.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![(lane.id, 1, Some("u1")), (lane.id, 2, Some("u2"))]
+    );
+    let first = &turns[0];
+    assert_eq!(first.prompt_label, "Fix login");
+    assert_eq!(first.outcome, Some(TurnOutcome::Done));
+    assert!(
+        first
+            .settled_at
+            .is_some_and(|settled| settled >= first.started_at)
+    );
+    assert_eq!(first.worktrees.len(), 1);
+    let worktree = &first.worktrees[0];
+    assert_eq!(worktree.project_id, lane.worktrees[0].project_id);
+    assert_eq!(worktree.project_name, "web");
+    assert_eq!(worktree.boundary, Boundary::Exact);
+    assert!(!worktree.human_edits_before);
+    assert!(worktree.available);
+    assert_eq!(
+        (worktree.files_changed, worktree.added, worktree.removed),
+        (Some(1), Some(1), Some(0))
+    );
+    // The second turn counts its own work, not the first turn's file.
+    let second = &turns[1].worktrees[0];
+    assert_eq!(second.boundary, Boundary::Exact);
+    assert_eq!(
+        (second.files_changed, second.added, second.removed),
+        (Some(1), Some(1), Some(0))
+    );
+}
+
+#[tokio::test]
+async fn a_turn_with_a_missing_snapshot_is_unavailable_not_zero_counts() {
+    let f = fixture(FakeHarness::default());
+    let (_code, lane) = lane_of(&f).await;
+    let opened = f.service.create(lane.id, "fake").await.unwrap();
+    let worktree = PathBuf::from(&lane.worktrees[0].path);
+    assert_eq!(
+        f.service
+            .prompt(&opened.key, "Work".into(), Vec::new(), PromptMode::Start)
+            .await
+            .unwrap(),
+        PromptOutcome::Started
+    );
+    let sink = f.harness.sinks.lock().unwrap()[0].clone();
+    sink.send(HarnessEvent::RunStarted).unwrap();
+    settle().await;
+    // The worktree goes away before the run settles, so there is no after
+    // snapshot to measure and the turn settles with the reason.
+    fs::remove_dir_all(&worktree).unwrap();
+    sink.send(HarnessEvent::RunSettled { aborted: false })
+        .unwrap();
+    wait_for_turn(&f, lane.id, 1, |turn| {
+        turn.outcome == Some(TurnOutcome::Done)
+    })
+    .await;
+    let row = f.service.store.lock().turn(lane.id, 1).unwrap();
+    assert!(row.worktrees[0].after_tree.is_none());
+    assert!(row.worktrees[0].after_error.is_some());
+
+    let turns = f.service.turns(&opened.key).await.unwrap();
+    let worktree = &turns[0].worktrees[0];
+    // Evidence that is missing is shown as missing, never as a turn that
+    // changed nothing.
+    assert!(!worktree.available);
+    assert_eq!(worktree.files_changed, None);
+    assert_eq!(worktree.added, None);
+    assert_eq!(worktree.removed, None);
+    assert_eq!(worktree.boundary, Boundary::Exact);
+}
+
+#[tokio::test]
+async fn a_harness_conversation_has_no_turns() {
+    let f = fixture(FakeHarness::default());
+    let sink = open_s1(&f).await;
+    assert_eq!(
+        f.service
+            .prompt("fake:s1", "Work".into(), Vec::new(), PromptMode::Start)
+            .await
+            .unwrap(),
+        PromptOutcome::Started
+    );
+    sink.send(HarnessEvent::RunStarted).unwrap();
+    settle().await;
+    // No lane means no checkpoint, and asking is not an error.
+    assert!(f.service.turns("fake:s1").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn turn_counts_are_kept_per_lane_and_turn() {
+    let f = fixture(FakeHarness::default());
+    let code = tempfile::tempdir().unwrap();
+    let repo = std::fs::canonicalize(code.path()).unwrap().join("web");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "--quiet", "--initial-branch", "trunk"]);
+    git(
+        &repo,
+        &["commit", "--quiet", "--allow-empty", "-m", "start"],
+    );
+    let project = f
+        .service
+        .add_project(repo.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    let a = f
+        .service
+        .create_lane(project.id, "One".into(), false)
+        .await
+        .unwrap();
+    let b = f
+        .service
+        .create_lane(project.id, "Two".into(), false)
+        .await
+        .unwrap();
+    let opened_a = f.service.create(a.id, "fake").await.unwrap();
+    let opened_b = f.service.create(b.id, "fake").await.unwrap();
+    let sink_a = f.harness.sinks.lock().unwrap()[0].clone();
+    let sink_b = f.harness.sinks.lock().unwrap()[1].clone();
+
+    complete_on(
+        &f,
+        a.id,
+        1,
+        &opened_a.key,
+        "One file",
+        &PathBuf::from(&a.worktrees[0].path),
+        &sink_a,
+    )
+    .await;
+    // The other lane's turn 1 changes two files with three lines between
+    // them, so a count remembered under the wrong lane would show.
+    let worktree_b = PathBuf::from(&b.worktrees[0].path);
+    assert_eq!(
+        f.service
+            .prompt(
+                &opened_b.key,
+                "Two files".into(),
+                Vec::new(),
+                PromptMode::Start
+            )
+            .await
+            .unwrap(),
+        PromptOutcome::Started
+    );
+    sink_b.send(HarnessEvent::RunStarted).unwrap();
+    settle().await;
+    fs::write(worktree_b.join("one.txt"), "one\ntwo\n").unwrap();
+    fs::write(worktree_b.join("two.txt"), "three\n").unwrap();
+    sink_b
+        .send(HarnessEvent::RunSettled { aborted: false })
+        .unwrap();
+    wait_for_turn(&f, b.id, 1, |turn| turn.outcome == Some(TurnOutcome::Done)).await;
+
+    let lanes = f.service.turns(&opened_a.key).await.unwrap();
+    let first = &lanes[0].worktrees[0];
+    assert_eq!(
+        (first.files_changed, first.added, first.removed),
+        (Some(1), Some(1), Some(0))
+    );
+    let other = f.service.turns(&opened_b.key).await.unwrap();
+    let second = &other[0].worktrees[0];
+    assert_eq!(
+        (second.files_changed, second.added, second.removed),
+        (Some(2), Some(3), Some(0))
+    );
+    // Asked again, each lane keeps its own answer.
+    assert_eq!(f.service.turns(&opened_a.key).await.unwrap(), lanes);
+    assert_eq!(f.service.turns(&opened_b.key).await.unwrap(), other);
 }
