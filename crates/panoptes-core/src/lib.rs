@@ -4,6 +4,7 @@
 //! calls it directly.
 
 pub mod changes;
+pub mod checks;
 pub mod cleanup;
 pub mod eventlog;
 pub mod features;
