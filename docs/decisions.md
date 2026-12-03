@@ -267,3 +267,23 @@ through a normal RPC prompt; terminal-only commands are not offered.
 
 These choices avoid maintaining a second model, attachment or command system
 that can drift from the harness.
+
+## Ship unfinished steps behind feature flags
+
+*Decided 2026-12-03.*
+
+Half-finished work lands dark. Each step of the revamp is guarded by a named
+feature flag that is off by default, and a flag that is off changes nothing: no
+new processes, git refs, rows or interface. Turning it on is a switch in the
+settings panel's Labs tab, or `PANOPTES_FEATURES` in the environment, so a run
+can try a step without leaving it on for the next. The environment wins for the
+run, then the stored row, then the compiled default.
+
+A flag's name is a stable contract between the store, the environment, the
+service and the UI, so a shipped name is never renamed. A name this build does
+not know, in the environment or in the table, is reported once and ignored: a
+stale shell variable must not stop the app, and a row written by a newer build
+must not be dropped. Data a feature wrote stays readable when its flag is
+turned off; only the interface it guards goes away. Each phase ends with a
+graduate task that flips the default to on, and a later cleanup removes the
+flag and its dead code.
