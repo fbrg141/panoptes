@@ -9,6 +9,8 @@ use anyhow::{Context, bail};
 use super::checkpoint::snapshot_tree;
 use crate::git::{LANE_GIT_TIMEOUT, checked_stdout, ref_exists, run};
 use crate::store::Lane;
+use crate::store::turns::turn_ref_prefix;
+use crate::store::undos::undo_ref_prefix;
 
 /// Reads the tree of an existing ref, or `None` when it has not been
 /// written. Used to adopt an interrupted snapshot without recreating it.
@@ -88,8 +90,21 @@ pub(crate) fn remove_orphan_turn_refs(
     lane: &Lane,
     owned: &HashSet<String>,
 ) -> anyhow::Result<()> {
-    let prefix = format!("refs/panoptes/lanes/{}/turns/", lane.name);
-    let found = run(repo, &["for-each-ref", "--format=%(refname)", &prefix])?;
+    remove_unowned_refs(repo, &turn_ref_prefix(lane), owned)
+}
+
+/// Removes the undo pre-tree refs no stored undo record owns, so a tree only
+/// stays reachable while a record still names it.
+pub(crate) fn remove_orphan_undo_refs(
+    repo: &Path,
+    lane: &Lane,
+    owned: &HashSet<String>,
+) -> anyhow::Result<()> {
+    remove_unowned_refs(repo, &undo_ref_prefix(lane), owned)
+}
+
+fn remove_unowned_refs(repo: &Path, prefix: &str, owned: &HashSet<String>) -> anyhow::Result<()> {
+    let found = run(repo, &["for-each-ref", "--format=%(refname)", prefix])?;
     for reference in found.lines().filter(|line| !line.is_empty()) {
         if !owned.contains(reference) {
             remove_turn_ref(repo, reference)?;

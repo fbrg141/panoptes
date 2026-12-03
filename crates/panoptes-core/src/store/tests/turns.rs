@@ -267,6 +267,74 @@ fn settling_waits_for_every_worktree_and_after_is_idempotent() {
 }
 
 #[test]
+fn a_multi_repo_lane_names_each_worktrees_turn_refs_under_the_lane() {
+    let (_dir, store, _lane, project, _session) = fixture();
+    let another = store
+        .add_project("/code/api", &settings("Api", &[]))
+        .unwrap();
+    let lane = store
+        .add_lane(&NewLane {
+            project_id: project,
+            name: "two".into(),
+            task: "Do two".into(),
+            branch: "panoptes/two".into(),
+            worktrees: vec![
+                NewLaneWorktree {
+                    project_id: project,
+                    path: "/lanes/two/app".into(),
+                    main_checkout: false,
+                },
+                NewLaneWorktree {
+                    project_id: another.id,
+                    path: "/lanes/two/api".into(),
+                    main_checkout: false,
+                },
+            ],
+        })
+        .unwrap();
+    let session = store.add_session(lane.id, "pi").unwrap();
+    let turn = store
+        .create_turn(lane.id, session.id, None, "Prompt", false)
+        .unwrap();
+
+    // The lane's own project keeps the short form; another project's
+    // worktree nests under it, so neither lane-wide nor worktree-wide
+    // cleanup can mistake one for the other.
+    let refs = turn
+        .worktrees
+        .iter()
+        .map(|worktree| {
+            (
+                worktree.project_id,
+                worktree.before_ref.as_str(),
+                worktree.after_ref.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        refs,
+        [
+            (
+                project,
+                "refs/panoptes/lanes/two/turns/1/before",
+                "refs/panoptes/lanes/two/turns/1/after"
+            ),
+            (
+                another.id,
+                &format!(
+                    "refs/panoptes/lanes/two/turns/1/projects/{}/before",
+                    another.id
+                ),
+                &format!(
+                    "refs/panoptes/lanes/two/turns/1/projects/{}/after",
+                    another.id
+                )
+            ),
+        ]
+    );
+}
+
+#[test]
 fn discard_and_owned_refs_follow_turn_rows() {
     let (_dir, store, lane, project, session) = fixture();
     let turn = store

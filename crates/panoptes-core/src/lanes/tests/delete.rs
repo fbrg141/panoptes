@@ -27,6 +27,23 @@ fn deleting_a_lane_removes_its_dirty_worktree_branch_and_recovery_refs() {
 }
 
 #[test]
+fn deleting_a_lane_removes_the_refs_that_hold_its_undo_trees() {
+    let f = fixture(None);
+    let new = create_lane(&f);
+    let lane = lane(&f, 1, &new);
+    let head = git(&f.repo, &["rev-parse", "HEAD"]);
+    let undo = format!("refs/panoptes/lanes/{}/undo/1", lane.name);
+    let turn = format!("refs/panoptes/lanes/{}/turns/1/before", lane.name);
+    git(&f.repo, &["update-ref", &undo, &head]);
+    git(&f.repo, &["update-ref", &turn, &head]);
+
+    delete(&f.project, &lane).unwrap();
+
+    assert!(!ref_exists(&f.repo, &undo).unwrap());
+    assert!(!ref_exists(&f.repo, &turn).unwrap());
+}
+
+#[test]
 fn a_lane_can_be_deleted_after_its_repository_moved() {
     let f = fixture(None);
     let new = create_lane(&f);

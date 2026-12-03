@@ -106,16 +106,19 @@ pub struct SettleResult {
     pub recovered: bool,
 }
 
+/// The prefix every generated ref of one lane turn lives under, so cleanup
+/// can walk the whole set and lane deletion can take it away.
+pub(crate) fn turn_ref_prefix(lane: &Lane) -> String {
+    format!("refs/panoptes/lanes/{}/turns/", lane.name)
+}
+
 /// Names both generated refs for one turn worktree. Persist these before
 /// writing any ref so startup recovery can distinguish Panoptes refs.
 pub(crate) fn turn_refs(lane: &Lane, turn: u32, project_id: i64) -> (String, String) {
     let prefix = if lane.project_id == project_id {
-        format!("refs/panoptes/lanes/{}/turns/{turn}", lane.name)
+        format!("{}{turn}", turn_ref_prefix(lane))
     } else {
-        format!(
-            "refs/panoptes/lanes/{}/turns/{turn}/projects/{project_id}",
-            lane.name
-        )
+        format!("{}{turn}/projects/{project_id}", turn_ref_prefix(lane))
     };
     (format!("{prefix}/before"), format!("{prefix}/after"))
 }
