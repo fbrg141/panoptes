@@ -557,22 +557,25 @@ fn a_store_from_before_undo_records_keeps_its_turns() {
     assert_eq!(store.lanes().unwrap(), std::slice::from_ref(&lane));
     assert_eq!(store.sessions().unwrap(), [session]);
     assert_eq!(store.turn(lane.id, before.turn).unwrap(), before);
+    assert!(store.lane_undos(lane.id).unwrap().is_empty());
     assert_eq!(count(&store, "turn_undos"), 0);
     assert!(dir.path().join("panoptes.db.v14.bak").exists());
 
-    // The step that followed works on the migrated store.
-    store
-        .conn
-        .execute(
-            "INSERT INTO turn_undos
-             (group_id, lane_id, turn, project_id, kind, pre_tree, result_tree,
-              pre_ref, state, created_at)
-             VALUES ('group-one', ?1, ?2, ?3, 'undo', 'a', 'b', 'ref', 'applied', 0)",
-            rusqlite::params![lane.id, before.turn, lane.project_id],
-        )
+    // The step that followed works on the migrated store, and its row stays.
+    let undo = store
+        .insert_undos(&[crate::store::undos::NewUndo {
+            group_id: "group-one",
+            lane_id: lane.id,
+            turn: before.turn,
+            project_id: lane.project_id,
+            kind: crate::store::UndoKind::Undo,
+            why: None,
+            pre_tree: &"a".repeat(40),
+            result_tree: &"b".repeat(40),
+        }])
         .unwrap();
     drop(store);
     let store = Store::open(dir.path()).unwrap();
-    assert_eq!(count(&store, "turn_undos"), 1);
+    assert_eq!(store.lane_undos(lane.id).unwrap(), undo);
     assert_eq!(version(dir.path()), MIGRATIONS.len() as u32);
 }

@@ -25,6 +25,7 @@ mod preferences;
 mod projects;
 mod sessions;
 pub(crate) mod turns;
+pub(crate) mod undos;
 
 pub use lanes::{Lane, LaneState, LaneWorktree, NewLane, NewLaneWorktree};
 pub use preferences::{
@@ -33,6 +34,7 @@ pub use preferences::{
 };
 pub use projects::{Project, ProjectSettings};
 pub use turns::{Boundary, TurnOutcome};
+pub use undos::{UndoKind, UndoState};
 
 use migrate::{check, explain, migrate};
 use migrations::{MIGRATIONS, Migration};

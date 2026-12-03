@@ -12,6 +12,7 @@ mod preferences;
 mod projects;
 mod sessions;
 mod turns;
+mod undos;
 
 fn settings(name: &str, copy_files: &[&str]) -> ProjectSettings {
     ProjectSettings {
