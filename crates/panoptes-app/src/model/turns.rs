@@ -1,6 +1,9 @@
 //! Pure transcript logic: messages grouped into turns, tool rows and
-//! folded-work summaries.
+//! folded-work summaries, and the lane turn each prompt opened.
 
+use std::collections::HashMap;
+
+use panoptes_core::service::TurnSummary;
 use panoptes_harness::{
     Approval, Block, FileEdit, Message, Role, ToolCall, ToolImage, ToolKind, ToolOutput, ToolStatus,
 };
@@ -75,6 +78,49 @@ pub struct Turn {
     pub ended_at: Option<i64>,
     /// What the turn's model calls used, added up.
     pub usage: Option<UsageTotal>,
+}
+
+/// Which lane turn opened each prompt message. A turn whose prompt never got
+/// a message id cannot be found from the transcript, so it is left out.
+pub fn checkpoints(turns: &[TurnSummary]) -> HashMap<String, u32> {
+    turns
+        .iter()
+        .filter_map(|turn| {
+            turn.message_id
+                .clone()
+                .map(|message_id| (message_id, turn.turn))
+        })
+        .collect()
+}
+
+/// A session's lane turn checkpoints as its transcript reads them: which turn
+/// each prompt message opened. A refresh that answers an older request is
+/// dropped, so a slower answer never replaces newer turns.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct TurnCheckpoints {
+    generation: u64,
+    by_message: HashMap<String, u32>,
+}
+
+impl TurnCheckpoints {
+    pub fn begin_refresh(&mut self) -> u64 {
+        self.generation += 1;
+        self.generation
+    }
+
+    /// Takes a lane's turns if they answer the latest request.
+    pub fn apply_refresh(&mut self, generation: u64, turns: &[TurnSummary]) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        self.by_message = checkpoints(turns);
+        true
+    }
+
+    /// The lane turn that opened the prompt message, when it has one.
+    pub fn checkpoint(&self, message_id: &str) -> Option<u32> {
+        self.by_message.get(message_id).copied()
+    }
 }
 
 /// How many prompts a conversation holds; each one opens a turn.
@@ -420,6 +466,9 @@ pub fn format_duration(ms: i64) -> String {
 mod tests {
     use super::*;
     use panoptes_harness::{StopReason, Usage};
+    use proptest::prelude::*;
+
+    use crate::model::test_support as ts;
 
     fn message(id: &str, role: Role, blocks: Vec<Block>) -> Message {
         Message {
@@ -782,5 +831,93 @@ mod tests {
             .map(format_duration)
             .collect();
         assert_eq!(formatted, ["0.4s", "8s", "1m 12s"]);
+    }
+
+    fn summary(message_id: Option<&str>, turn: u32) -> TurnSummary {
+        TurnSummary {
+            lane_id: 7,
+            turn,
+            message_id: message_id.map(Into::into),
+            prompt_label: format!("prompt {turn}"),
+            outcome: None,
+            started_at: 0,
+            settled_at: None,
+            worktrees: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_transcript_names_each_prompt_turns_checkpoint() {
+        let mut checkpoints = TurnCheckpoints::default();
+        let generation = checkpoints.begin_refresh();
+        assert!(checkpoints.apply_refresh(
+            generation,
+            &[summary(Some("u1"), 1), summary(Some("u2"), 2)]
+        ));
+        let transcript = turns_of(
+            vec![
+                message("u1", Role::User, vec![text("first")]),
+                message("a1", Role::Assistant, vec![text("done")]),
+                message("u2", Role::User, vec![text("second")]),
+            ],
+            false,
+        );
+        assert_eq!(
+            transcript
+                .iter()
+                .map(|turn| checkpoints.checkpoint(&turn.key))
+                .collect::<Vec<_>>(),
+            vec![Some(1), Some(2)]
+        );
+    }
+
+    #[test]
+    fn a_turn_whose_prompt_never_got_an_id_names_no_checkpoint() {
+        let by_message = checkpoints(&[summary(None, 1), summary(Some("u2"), 2)]);
+        assert_eq!(by_message.get("u2"), Some(&2));
+        assert_eq!(by_message.len(), 1);
+    }
+
+    proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+
+        #[test]
+        fn a_prompt_maps_to_the_turn_it_opened(turns in ts::arb_turn_summaries()) {
+            let mut track = TurnCheckpoints::default();
+            let generation = track.begin_refresh();
+            prop_assert!(track.apply_refresh(generation, &turns));
+            for turn in &turns {
+                if let Some(message_id) = &turn.message_id {
+                    prop_assert_eq!(track.checkpoint(message_id), Some(turn.turn));
+                }
+            }
+            prop_assert_eq!(track.checkpoint("no-such-message"), None);
+        }
+
+        #[test]
+        fn an_older_answer_never_replaces_newer_turns(
+            older in ts::arb_turn_summaries(),
+            newer in ts::arb_turn_summaries(),
+        ) {
+            let mut track = TurnCheckpoints::default();
+            let first = track.begin_refresh();
+            let second = track.begin_refresh();
+            prop_assert!(!track.apply_refresh(first, &older));
+            prop_assert!(track.apply_refresh(second, &newer));
+            for turn in &newer {
+                if let Some(message_id) = &turn.message_id {
+                    prop_assert_eq!(track.checkpoint(message_id), Some(turn.turn));
+                }
+            }
+            for turn in &older {
+                if let Some(message_id) = &turn.message_id {
+                    let expected = newer
+                        .iter()
+                        .find(|newer| newer.message_id.as_deref() == Some(message_id))
+                        .map(|newer| newer.turn);
+                    prop_assert_eq!(track.checkpoint(message_id), expected);
+                }
+            }
+        }
     }
 }

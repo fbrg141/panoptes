@@ -6,7 +6,7 @@
 
 use proptest::prelude::*;
 
-use panoptes_core::service::Session;
+use panoptes_core::service::{Session, TurnSummary};
 
 use panoptes_harness::{
     Approval, Block, DeltaKind, HarnessEvent, Message, NoticeLevel, PromptMode, Question,
@@ -440,5 +440,27 @@ pub fn arb_sessions_permuted(max: usize) -> impl Strategy<Value = (Vec<Session>,
                 indexed.into_iter().map(|(_, session)| session).collect()
             }),
         )
+    })
+}
+
+/// One to five turns of one lane, in order, some of whose prompts never got a
+/// message id: a turn the harness handled outright leaves no way to find it
+/// from the transcript.
+pub fn arb_turn_summaries() -> impl Strategy<Value = Vec<TurnSummary>> {
+    prop::collection::vec(any::<bool>(), 1..6).prop_map(|messaged| {
+        messaged
+            .into_iter()
+            .enumerate()
+            .map(|(index, messaged)| TurnSummary {
+                lane_id: 7,
+                turn: index as u32 + 1,
+                message_id: messaged.then(|| format!("m{index}")),
+                prompt_label: format!("prompt {index}"),
+                outcome: None,
+                started_at: 0,
+                settled_at: None,
+                worktrees: Vec::new(),
+            })
+            .collect()
     })
 }
