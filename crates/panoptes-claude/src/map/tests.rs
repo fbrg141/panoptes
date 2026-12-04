@@ -269,7 +269,7 @@ sentence about each number. Do not use any tools."
 
 #[test]
 fn stored_history_groups_rows_by_message_id() {
-    let messages = history(&fixture("history.jsonl"));
+    let messages = history(&fixture("history.jsonl"), false);
     let ids: Vec<&str> = messages.iter().map(|message| message.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -331,8 +331,28 @@ fn stored_history_groups_rows_by_message_id() {
 }
 
 #[test]
+fn a_call_with_no_result_is_only_failed_once_its_session_is() {
+    // A window opened mid-turn reads the file while the call is still
+    // running; there the call has no result yet and is not a failure.
+    let mut rows = fixture("history.jsonl");
+    rows.retain(|row| row["uuid"] != "00000000-0000-4000-8000-000000000041");
+    let read = |in_flight| {
+        history(&rows, in_flight)
+            .iter()
+            .flat_map(|message| message.blocks.clone())
+            .find_map(|block| match block {
+                Block::ToolCall(call) => Some(call.status),
+                _ => None,
+            })
+            .expect("the tool call")
+    };
+    assert_eq!(read(true), ToolStatus::Running);
+    assert_eq!(read(false), ToolStatus::Failed);
+}
+
+#[test]
 fn stored_history_keeps_the_ids_the_stream_gave() {
-    let stored = history(&fixture("history.jsonl"));
+    let stored = history(&fixture("history.jsonl"), false);
     let stored_ids: Vec<&str> = stored.iter().map(|message| message.id.as_str()).collect();
     for transcript in ["tool_read.jsonl", "resume.jsonl"] {
         for event in replay(transcript) {
@@ -352,7 +372,7 @@ fn stored_history_keeps_the_ids_the_stream_gave() {
 fn stored_history_holds_no_more_than_the_conversation() {
     // The file's bookkeeping rows (an attachment and two last-prompt rows)
     // are not part of the conversation.
-    let stored = history(&fixture("history.jsonl"));
+    let stored = history(&fixture("history.jsonl"), false);
     assert_eq!(stored.len(), 5);
     let every_row = fixture("history.jsonl");
     assert!(
@@ -383,14 +403,17 @@ fn records_the_recordings_do_not_cover_are_skipped() {
         assert_eq!(mapper.map(record.clone(), 0), Vec::new(), "mapped {record}");
     }
 
-    let stored = history(&[
-        serde_json::json!({"type": "session-owner", "uuid": "a"}),
-        serde_json::json!({"type": "attachment", "uuid": "b", "attachment": {"type": "date"}}),
-        serde_json::json!({"type": "last-prompt", "lastPrompt": "hi"}),
-        serde_json::json!({"type": "api-request", "uuid": "c"}),
-        serde_json::json!({"type": "cost-state"}),
-        serde_json::json!({"type": "system", "subtype": "stop_hook_summary"}),
-    ]);
+    let stored = history(
+        &[
+            serde_json::json!({"type": "session-owner", "uuid": "a"}),
+            serde_json::json!({"type": "attachment", "uuid": "b", "attachment": {"type": "date"}}),
+            serde_json::json!({"type": "last-prompt", "lastPrompt": "hi"}),
+            serde_json::json!({"type": "api-request", "uuid": "c"}),
+            serde_json::json!({"type": "cost-state"}),
+            serde_json::json!({"type": "system", "subtype": "stop_hook_summary"}),
+        ],
+        false,
+    );
     assert!(stored.is_empty());
 }
 
@@ -425,10 +448,13 @@ fn a_subagent_stream_is_not_this_sessions_conversation() {
     record["parent_tool_use_id"] = Value::String("toolu_parent".into());
     assert!(mapper.map(record, 0).is_empty());
 
-    let stored = history(&[serde_json::json!({
-        "type": "assistant", "isSidechain": true, "uuid": "a",
-        "message": {"id": "msg_s", "role": "assistant", "content": [{"type": "text", "text": "sub"}]}
-    })]);
+    let stored = history(
+        &[serde_json::json!({
+            "type": "assistant", "isSidechain": true, "uuid": "a",
+            "message": {"id": "msg_s", "role": "assistant", "content": [{"type": "text", "text": "sub"}]}
+        })],
+        false,
+    );
     assert!(stored.is_empty());
 }
 

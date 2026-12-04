@@ -50,7 +50,11 @@ pub fn rows(path: &Path) -> anyhow::Result<Vec<Value>> {
 /// it streamed under, and a reloaded window shows what it already had. Rows
 /// with no place in the conversation (attachments, prompt snapshots, request
 /// blobs, subagent sidechains) are skipped.
-pub fn history(rows: &[Value]) -> Vec<Message> {
+///
+/// `in_flight` says whether the session is in the middle of a turn: a call
+/// with no result row is then still running, and only a settled session's
+/// unanswered call failed.
+pub fn history(rows: &[Value], in_flight: bool) -> Vec<Message> {
     let mut messages: Vec<Message> = Vec::new();
     let mut by_api: HashMap<String, usize> = HashMap::new();
     for row in rows {
@@ -63,7 +67,9 @@ pub fn history(rows: &[Value]) -> Vec<Message> {
             _ => {}
         }
     }
-    finish_calls(&mut messages);
+    if !in_flight {
+        finish_calls(&mut messages);
+    }
     messages
 }
 
