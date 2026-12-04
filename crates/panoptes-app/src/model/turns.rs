@@ -843,6 +843,7 @@ mod tests {
             started_at: 0,
             settled_at: None,
             worktrees: Vec::new(),
+            undo: None,
         }
     }
 

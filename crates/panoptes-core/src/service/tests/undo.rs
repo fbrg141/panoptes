@@ -566,6 +566,11 @@ async fn undo_of_a_multi_repository_turn_writes_every_worktree() {
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| row.group_id == rows[0].group_id));
     assert!(rows.iter().all(|row| row.state == UndoState::Applied));
+    // The turn reports one undo for both repositories, named by the group's
+    // first record, which is the one a restore takes.
+    let turns = f.service.turns(&key).await.unwrap();
+    let undo = turns[0].undo.as_ref().expect("both rows are one undo");
+    assert_eq!((undo.id, undo.state), (rows[0].id, UndoState::Applied));
     // One restore takes the whole group back, in both repositories.
     f.service.restore_undo(outcome.undo_id).await.unwrap();
     assert_eq!(
@@ -649,4 +654,67 @@ async fn a_restore_point_that_is_gone_is_refused() {
         .expect_err("the restore point is missing");
 
     rejected(&error, "restore point");
+}
+
+#[tokio::test]
+async fn a_turns_undo_state_survives_a_reload_and_a_restore() {
+    // The flag comes from the store here, so the same service can switch it
+    // off again and the records stay readable.
+    let f = fixture(FakeHarness::default());
+    f.service
+        .set_feature(Feature::TurnUndo.name().into(), true)
+        .await
+        .unwrap();
+    let (_code, lane, key, sink) = open_lane(&f).await;
+    let repo = worktree_path(&lane);
+    run_turn(&f, lane.id, 1, &key, &sink, || {
+        fs::write(repo.join("agent.txt"), "agent\n").unwrap()
+    })
+    .await;
+    // A settled turn that nobody undid carries no undo record.
+    assert_eq!(f.service.turns(&key).await.unwrap()[0].undo, None);
+
+    let outcome = f.service.undo_turn(&key, 1).await.unwrap();
+    let undone = f.service.turns(&key).await.unwrap();
+    let undo = undone[0].undo.clone().expect("the turn carries its undo");
+    assert_eq!(undo.id, outcome.undo_id);
+    assert_eq!(
+        (undo.kind, undo.state),
+        (UndoKind::Undo, UndoState::Applied)
+    );
+
+    // A window that reloads reads the same state from the store, not from
+    // anything the undo left in memory.
+    f.service.close(&key).await;
+    let reloaded = f.service.turns(&key).await.unwrap();
+    let reloaded = reloaded[0].undo.as_ref().expect("the undo is durable");
+    assert_eq!(
+        (reloaded.id, reloaded.state),
+        (outcome.undo_id, UndoState::Applied)
+    );
+
+    f.service.restore_undo(outcome.undo_id).await.unwrap();
+    let restored = f.service.turns(&key).await.unwrap();
+    assert_eq!(
+        restored[0].undo.as_ref().map(|undo| undo.state),
+        Some(UndoState::Restored)
+    );
+
+    // Records written while the flag was on stay readable when it is off;
+    // only the action on them is refused.
+    f.service
+        .set_feature(Feature::TurnUndo.name().into(), false)
+        .await
+        .unwrap();
+    let off = f.service.turns(&key).await.unwrap();
+    assert_eq!(
+        off[0].undo.as_ref().map(|undo| undo.state),
+        Some(UndoState::Restored)
+    );
+    let error = f
+        .service
+        .restore_undo(outcome.undo_id)
+        .await
+        .expect_err("the flag is off");
+    rejected(&error, "turned off");
 }

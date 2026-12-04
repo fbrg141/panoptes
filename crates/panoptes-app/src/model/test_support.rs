@@ -533,6 +533,7 @@ pub fn arb_turn_summaries() -> impl Strategy<Value = Vec<TurnSummary>> {
                 started_at: 0,
                 settled_at: None,
                 worktrees: Vec::new(),
+                undo: None,
             })
             .collect()
     })

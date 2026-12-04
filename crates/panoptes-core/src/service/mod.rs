@@ -56,7 +56,7 @@ pub use key::{harness_key, panoptes_key};
 pub use lanes::{ArchiveLaneOutcome, DeleteLaneOutcome};
 pub use listing::{BusyWriter, LaneNavigation, Listing, Session};
 pub use sessions::{AdoptionOutcome, OpenedSession};
-pub use turns::{TurnSummary, TurnWorktreeSummary};
+pub use turns::{TurnSummary, TurnUndoSummary, TurnWorktreeSummary};
 pub use undo::{UndoOutcome, UndoPreview, UndoWorktreeChange, UndoWorktreePreview};
 
 use registry::Registry;
