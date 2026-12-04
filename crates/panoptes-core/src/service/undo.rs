@@ -79,6 +79,9 @@ pub struct UndoWorktreeChange {
     pub project_id: i64,
     pub project_name: String,
     pub files: u64,
+    /// The paths it wrote, for what the window says afterwards. They stay in
+    /// the answer the app gets: the event log keeps counts and never paths.
+    pub paths: Vec<String>,
 }
 
 /// What removing a turn did, and the record a restore starts from.
@@ -147,7 +150,7 @@ struct Written {
     pre_tree: String,
     /// The tree the undo left on disk.
     result_tree: String,
-    files: u64,
+    paths: Vec<String>,
 }
 
 /// An undo that wrote some worktrees and then could not go on. The writes
@@ -231,7 +234,10 @@ impl Service {
             }
         };
         let rows = self.record_undo(&lane, turn, &written).await?;
-        let files = written.iter().map(|worktree| worktree.files).sum::<u64>();
+        let files = written
+            .iter()
+            .map(|worktree| worktree.paths.len())
+            .sum::<usize>();
         self.log.record(
             "turnUndone",
             json!({
@@ -254,7 +260,8 @@ impl Service {
                 .map(|worktree| UndoWorktreeChange {
                     project_id: worktree.project_id,
                     project_name: worktree.project_name,
-                    files: worktree.files,
+                    files: worktree.paths.len() as u64,
+                    paths: worktree.paths,
                 })
                 .collect(),
         })
@@ -868,7 +875,11 @@ fn written(planned: &Planned, plan: &RevertPlan, result_tree: String) -> Written
         // restore has to merge back from.
         pre_tree: plan.current_tree.clone(),
         result_tree,
-        files: plan.changes.len() as u64,
+        paths: plan
+            .changes
+            .iter()
+            .map(|change| change.path.clone())
+            .collect(),
     }
 }
 
