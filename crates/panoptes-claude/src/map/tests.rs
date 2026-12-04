@@ -6,7 +6,9 @@
 
 use std::path::Path;
 
-use panoptes_harness::{Block, DeltaKind, HarnessEvent, Role, StopReason, ToolCall, ToolStatus};
+use panoptes_harness::{
+    Block, DeltaKind, HarnessEvent, NoticeLevel, Role, StopReason, ToolCall, ToolStatus,
+};
 use serde_json::Value;
 
 use super::EventMapper;
@@ -372,7 +374,6 @@ fn records_the_recordings_do_not_cover_are_skipped() {
         serde_json::json!({"type": "system", "subtype": "commands_changed"}),
         serde_json::json!({"type": "rate_limit_event", "plan": "max"}),
         serde_json::json!({"type": "api-request-blob", "body": "{…}"}),
-        serde_json::json!({"type": "control_request", "request": {"subtype": "can_use_tool"}}),
         serde_json::json!({"type": "control_response", "response": {"request_id": "r1"}}),
         serde_json::json!({"type": "system", "subtype": "permission_denied", "tool_name": "Write"}),
         serde_json::json!({"type": "something_new", "payload": {"anything": true}}),
@@ -391,6 +392,30 @@ fn records_the_recordings_do_not_cover_are_skipped() {
         serde_json::json!({"type": "system", "subtype": "stop_hook_summary"}),
     ]);
     assert!(stored.is_empty());
+}
+
+#[test]
+fn a_request_the_adapter_cannot_answer_is_a_warning_not_an_approval() {
+    // Claude Code asked the host something no recording pins down (the
+    // `can_use_tool` shape). Inventing an approval would show the user a
+    // dialog the adapter could not act on, so the user is told what is
+    // waiting instead and nothing is answered.
+    let mut mapper = EventMapper::default();
+    let events = mapper.map(
+        serde_json::json!({"type": "control_request", "request_id": "r1",
+            "request": {"subtype": "can_use_tool", "tool_name": "Write"}}),
+        0,
+    );
+    assert_eq!(events.len(), 1);
+    assert!(matches!(
+        &events[0],
+        HarnessEvent::Notice { level: NoticeLevel::Warning, text }
+            if text.contains("can_use_tool")
+    ));
+    assert!(!events.iter().any(|event| matches!(
+        event,
+        HarnessEvent::Approval { .. } | HarnessEvent::Question { .. }
+    )));
 }
 
 #[test]
