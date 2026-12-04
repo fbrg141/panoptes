@@ -127,6 +127,7 @@ async fn undo_removes_one_turn_and_keeps_a_later_one() {
     assert_eq!((outcome.lane_id, outcome.turn), (lane.id, 1));
     assert_eq!(outcome.worktrees.len(), 1);
     assert_eq!(outcome.worktrees[0].files, 1);
+    assert_eq!(outcome.worktrees[0].paths, vec!["first.txt".to_string()]);
     assert!(!repo.join("first.txt").exists(), "the turn's file stayed");
     assert_eq!(
         fs::read_to_string(repo.join("second.txt")).unwrap(),
@@ -560,6 +561,14 @@ async fn undo_of_a_multi_repository_turn_writes_every_worktree() {
     let outcome = f.service.undo_turn(&key, 1).await.unwrap();
 
     assert_eq!(outcome.worktrees.len(), 2);
+    // What each repository's undo wrote stays in the answer for the window to
+    // name, while the log keeps counts.
+    let names: Vec<&str> = outcome
+        .worktrees
+        .iter()
+        .flat_map(|worktree| worktree.paths.iter().map(String::as_str))
+        .collect();
+    assert_eq!(names, vec!["web.txt", "api.txt"]);
     assert_eq!(fs::read_to_string(web.join("web.txt")).unwrap(), "start\n");
     assert_eq!(fs::read_to_string(api.join("api.txt")).unwrap(), "start\n");
     let rows = f.service.store.lock().lane_undos(lane.id).unwrap();
