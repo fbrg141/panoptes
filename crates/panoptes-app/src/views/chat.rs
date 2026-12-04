@@ -808,6 +808,13 @@ impl ChatPane {
             .update(cx, |composer, cx| composer.focus(window, cx));
     }
 
+    /// Takes ⌘Z as the app's while the composer has no draft of its own to
+    /// undo: the session's newest undo comes back instead of a line of typing.
+    pub fn restore_undo_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.composer
+            .update(cx, |composer, cx| composer.restore_undo_on_key(window, cx))
+    }
+
     /// Keeps a text field for each waiting question that asks for text, and
     /// redraws when the soonest card expires.
     fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {

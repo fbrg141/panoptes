@@ -88,6 +88,10 @@ pub struct Turn {
 pub struct TurnCheckpoints {
     generation: u64,
     by_message: HashMap<String, TurnSummary>,
+    /// Every turn the lane recorded, in turn order, for the questions that are
+    /// about the lane rather than one message: which undo the session still
+    /// has in place.
+    all: Vec<TurnSummary>,
 }
 
 impl TurnCheckpoints {
@@ -109,7 +113,13 @@ impl TurnCheckpoints {
                     .map(|message_id| (message_id, turn.clone()))
             })
             .collect();
+        self.all = turns.to_vec();
         true
+    }
+
+    /// The lane's turns as last read, oldest first.
+    pub fn summaries(&self) -> &[TurnSummary] {
+        &self.all
     }
 
     /// The lane turn that opened the prompt message, when it has one.
@@ -127,6 +137,7 @@ impl TurnCheckpoints {
     /// then shows exactly what it showed before undo existed.
     pub fn clear(&mut self) {
         self.by_message.clear();
+        self.all.clear();
     }
 }
 
@@ -889,8 +900,19 @@ mod tests {
         assert_eq!(track.checkpoint("u2"), Some(2));
         assert_eq!(track.turn("u2").map(|turn| turn.turn), Some(2));
         assert_eq!(track.checkpoint("no-such-message"), None);
+        // The lane's own questions are asked of every turn, messaged or not:
+        // which undo is still in place is not a question about one message.
+        assert_eq!(
+            track
+                .summaries()
+                .iter()
+                .map(|turn| turn.turn)
+                .collect::<Vec<_>>(),
+            vec![1, 2]
+        );
         track.clear();
         assert_eq!(track.checkpoint("u2"), None);
+        assert!(track.summaries().is_empty());
     }
 
     proptest! {

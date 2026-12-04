@@ -260,6 +260,41 @@ impl State {
         self.undo_docks.remove(key);
     }
 
+    /// The undo a ⌘Z in this session takes back, when the flag lets the key act.
+    ///
+    /// The lane's turns are the source: they carry their undo records as the
+    /// store holds them, so a window that reloaded targets the same undo the
+    /// window that undid the turn would. Its silence is trusted only while it
+    /// reports no undo record at all, which lets the dock of a removal made a
+    /// moment ago answer before the turn read does: once the read reports a
+    /// record, that record says what is in force, and a restored one leaves
+    /// nothing to take back.
+    pub fn undo_restore_target(&self, key: &str) -> Option<i64> {
+        if !self.feature(Feature::TurnUndo) {
+            return None;
+        }
+        let turns = self.turns.get(key);
+        let read = turns.and_then(|turns| undo::undo_target(turns.summaries()));
+        if read.is_some() {
+            return read;
+        }
+        let silent =
+            turns.is_none_or(|turns| turns.summaries().iter().all(|turn| turn.undo.is_none()));
+        match (silent, self.undo_docks.get(key)) {
+            (true, Some(UndoDock::Removed(removal))) => Some(removal.undo_id),
+            _ => None,
+        }
+    }
+
+    /// A prompt left for the agent. The dock that reports a removal has said
+    /// what it was for once the next prompt is sent, and only then: a prompt
+    /// that never reached the agent leaves it in place.
+    pub fn prompt_sent(&mut self, key: &str) {
+        if matches!(self.undo_docks.get(key), Some(UndoDock::Removed(_))) {
+            self.undo_docks.remove(key);
+        }
+    }
+
     /// Drops every undo offer, dock and checkpoint read: what a flag that was
     /// switched off may no longer show. The records themselves stay readable
     /// in the service, which is what a later run reads them with.
@@ -821,6 +856,17 @@ impl AppStore {
         .detach();
     }
 
+    /// Takes back the newest undo the session's lane still has in place, the way
+    /// ⌘Z does, and answers whether there was one to take back: with none the
+    /// key belongs to whatever else wants it and nothing happens here.
+    pub fn restore_last_undo(&mut self, key: String, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.state.undo_restore_target(&key) else {
+            return false;
+        };
+        self.restore_undo(key, id, cx);
+        true
+    }
+
     /// The worktrees moved: the lane's turns, the listing and the review on
     /// screen are read again.
     fn refresh_after_undo(&mut self, key: &str, cx: &mut Context<Self>) {
@@ -1071,6 +1117,9 @@ impl AppStore {
     }
 
     fn prompted(&mut self, key: &str, outcome: PromptOutcome, cx: &mut Context<Self>) {
+        // The prompt the removal was for has been sent, so the dock that
+        // reported it has done its work. A prompt that fails never gets here.
+        self.state.prompt_sent(key);
         match outcome {
             PromptOutcome::Started => self.state.conversation(key).busy = true,
             PromptOutcome::Handled => self.reload_history(key.to_string(), cx),
@@ -2024,7 +2073,7 @@ mod tests {
     use super::*;
     use crate::model::sidebar::tests::session;
     use panoptes_core::service::StatusChanged;
-    use panoptes_core::store::LaneState;
+    use panoptes_core::store::{LaneState, UndoState};
     use panoptes_harness::{Message, Role};
 
     fn opened(key: &str, history: Vec<Message>) -> OpenedSession {
@@ -2284,6 +2333,133 @@ mod tests {
             Folders::default(),
         );
         assert!(state.turns.is_empty());
+    }
+
+    /// An undo record of one turn as the lane reports it.
+    fn applied_undo(id: i64) -> panoptes_core::service::TurnUndoSummary {
+        panoptes_core::service::TurnUndoSummary {
+            id,
+            group_id: format!("undo:7:4:{id}"),
+            kind: panoptes_core::store::UndoKind::Undo,
+            why: None,
+            state: UndoState::Applied,
+        }
+    }
+
+    /// The dock a finished removal shows, naming the record a restore takes.
+    fn removal(turn: u32, undo_id: i64) -> UndoDock {
+        UndoDock::Removed(UndoRemoval {
+            turn,
+            undo_id,
+            worktrees: vec![panoptes_core::service::UndoWorktreeChange {
+                project_id: 1,
+                project_name: "web".into(),
+                files: 1,
+                paths: vec!["src/login.tsx".into()],
+            }],
+        })
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_key_targets_the_newest_undo_the_lane_still_has_in_place() {
+        let mut state = State {
+            features: vec![undo_flag(true)],
+            ..State::default()
+        };
+        assert_eq!(state.undo_restore_target("k"), None, "nothing was undone");
+
+        let mut track = TurnCheckpoints::default();
+        let generation = track.begin_refresh();
+        assert!(track.apply_refresh(
+            generation,
+            &[
+                turn_summary(2, Some(1), Some(applied_undo(11))),
+                turn_summary(4, Some(1), Some(applied_undo(12))),
+            ]
+        ));
+        state.turns.insert("k".into(), track);
+        assert_eq!(state.undo_restore_target("k"), Some(12), "the newest");
+
+        // Once that undo is back, the key has nothing to take back: it does
+        // not walk down to the older one.
+        let track = state.turns.get_mut("k").unwrap();
+        let generation = track.begin_refresh();
+        assert!(track.apply_refresh(
+            generation,
+            &[
+                turn_summary(2, Some(1), Some(applied_undo(11))),
+                turn_summary(
+                    4,
+                    Some(1),
+                    Some(panoptes_core::service::TurnUndoSummary {
+                        state: UndoState::Restored,
+                        ..applied_undo(12)
+                    })
+                ),
+            ]
+        ));
+        assert_eq!(state.undo_restore_target("k"), None);
+
+        // Off, the key changes nothing at all.
+        state.features = vec![undo_flag(false)];
+        state.undo_docks.insert("k".into(), removal(4, 12));
+        assert_eq!(state.undo_restore_target("k"), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_key_reads_the_removal_the_dock_still_reports() {
+        // A window that undid a turn has its dock before its turn read has
+        // answered, and the record the dock names is the newest by then.
+        let mut state = State {
+            features: vec![undo_flag(true)],
+            ..State::default()
+        };
+        state.undo_docks.insert("k".into(), removal(4, 11));
+        assert_eq!(state.undo_restore_target("k"), Some(11));
+
+        // A dock that is not about a finished removal names no record.
+        state
+            .undo_docks
+            .insert("k".into(), UndoDock::Reading { turn: 4 });
+        assert_eq!(state.undo_restore_target("k"), None);
+
+        // Once the turn read reports a record, the record decides: a restored
+        // one leaves nothing to take back, even while a dock still names it.
+        state.undo_docks.insert("k".into(), removal(4, 11));
+        let mut track = TurnCheckpoints::default();
+        let generation = track.begin_refresh();
+        assert!(track.apply_refresh(
+            generation,
+            &[turn_summary(
+                4,
+                Some(1),
+                Some(panoptes_core::service::TurnUndoSummary {
+                    state: UndoState::Restored,
+                    ..applied_undo(11)
+                })
+            )]
+        ));
+        state.turns.insert("k".into(), track);
+        assert_eq!(state.undo_restore_target("k"), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_dock_of_a_removal_waits_for_the_next_prompt() {
+        let mut state = State {
+            features: vec![undo_flag(true)],
+            ..State::default()
+        };
+        state.undo_docks.insert("k".into(), removal(4, 11));
+        state.prompt_sent("k");
+        assert!(state.undo_dock("k").is_none(), "the prompt was sent");
+
+        // An offer that a prompt interrupts is not the same thing: only the
+        // report of a finished removal waits for the message.
+        state
+            .undo_docks
+            .insert("k".into(), UndoDock::Reading { turn: 4 });
+        state.prompt_sent("k");
+        assert!(state.undo_dock("k").is_some());
     }
 
     #[::core::prelude::v1::test]

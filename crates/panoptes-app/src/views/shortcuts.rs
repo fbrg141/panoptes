@@ -16,6 +16,7 @@ actions!(
     [
         Search,
         OpenLabs,
+        RestoreUndo,
         NewLane,
         NewLaneSession,
         AddProject,
@@ -59,6 +60,9 @@ fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("cmd-p", Search, at),
         KeyBinding::new("cmd-k", OpenLabs, at),
+        // A focused draft field keeps ⌘Z for its own edit history: the
+        // composer takes the key first and only while it holds no draft.
+        KeyBinding::new("cmd-z", RestoreUndo, at),
         KeyBinding::new("cmd-t", NewLane, at),
         KeyBinding::new("cmd-shift-n", NewLaneSession, at),
         KeyBinding::new("cmd-n", AddProject, at),
@@ -251,7 +255,7 @@ impl Render for Shortcuts {
 
 #[cfg(test)]
 mod tests {
-    use super::{OpenLabs, ShowAll, bindings, menus};
+    use super::{OpenLabs, RestoreUndo, ShowAll, bindings, menus};
     use gpui_kit::{Action as _, MenuItem};
     use std::collections::HashSet;
 
@@ -277,6 +281,24 @@ mod tests {
             .map(|binding| binding.action().name())
             .collect();
         assert!(bound.contains(OpenLabs.name()));
+    }
+
+    /// ⌘Z takes back the last undo while no draft field holds it. The
+    /// composer intercepts the key for its own field, so this pins the window
+    /// binding that answers everywhere else.
+    #[test]
+    fn the_last_undo_is_bound_to_the_key() {
+        let bound: Vec<String> = bindings()
+            .iter()
+            .filter(|binding| binding.action().name() == RestoreUndo.name())
+            .flat_map(|binding| binding.keystrokes().iter().cloned())
+            .map(|keystroke| {
+                let modifiers = keystroke.modifiers();
+                assert!(modifiers.platform || modifiers.control);
+                keystroke.key().to_string()
+            })
+            .collect();
+        assert_eq!(bound, vec!["z".to_string()]);
     }
 
     /// A menu item's key equivalent is looked up from the bindings, so a
