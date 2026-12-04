@@ -33,9 +33,11 @@
 //! [`OUTPUT_LINES`] lines in memory for as long as the caller holds it, and no
 //! output reaches the store or the event log.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -60,6 +62,11 @@ pub const OUTPUT_LINES: usize = 200;
 /// check never competes with the agent or the window, and every process the
 /// command starts inherits it.
 const NICENESS: i32 = 10;
+
+/// How many checks may run at once in all. Together with one check per
+/// repository it keeps a set of checks from loading the machine the agent and
+/// the window are working on.
+const MAX_CONCURRENT: usize = 2;
 
 /// What a check found on the turn's tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,13 +150,16 @@ pub struct CheckTarget<'a> {
 /// Runs a discovered command on a materialised tree.
 ///
 /// One runner is shared by every check of one Panoptes, so its folder and its
-/// limits outlive a single run.
+/// limits outlive a single run. Clones share both: checks of one repository run
+/// one after the other, and at most two run at once.
 #[derive(Clone)]
 pub struct CheckRunner {
     /// The checks folder, normally `<app data>/checks`.
     root: PathBuf,
     /// How long one command may run.
     timeout: Duration,
+    /// One check per repository and two in all, however many runners ask.
+    limits: Arc<Limits>,
 }
 
 impl CheckRunner {
@@ -159,19 +169,27 @@ impl CheckRunner {
         Self {
             root,
             timeout: TIMEOUT,
+            limits: Arc::new(Limits::new()),
         }
     }
 
     /// The same runner under a different deadline, for a caller with its own
     /// idea of how long is too long.
     pub fn with_timeout(root: PathBuf, timeout: Duration) -> Self {
-        Self { root, timeout }
+        Self {
+            root,
+            timeout,
+            limits: Arc::new(Limits::new()),
+        }
     }
 
     /// Answers `request` on the tree `target` names, or `None` when the tree
     /// defines no command for the claim and it stays unchecked.
     pub fn run(&self, target: &CheckTarget<'_>, request: &CheckRequest) -> Option<CheckResult> {
         let repo = Path::new(&target.project.repo);
+        // Declared before the tree: locals drop in reverse, so the tree is gone
+        // before the next check of this repository may start.
+        let _slot = self.limits.acquire(&target.project.repo);
         let folder = self
             .root
             .join(folder_name(target.lane, target.turn, target.project.id));
@@ -259,6 +277,87 @@ impl CheckRunner {
                 vec![format!("{error:#}")],
             ),
         }
+    }
+}
+
+/// Which repositories are being checked and how many checks run in all.
+#[derive(Debug, Default)]
+struct Running {
+    repositories: HashSet<String>,
+    total: usize,
+}
+
+/// The check limits: one check per repository at a time, and two in all. A
+/// check that cannot start waits for a slot rather than being dropped, because
+/// the answer is still wanted once the machine is free.
+struct Limits {
+    state: Mutex<Running>,
+    free: Condvar,
+}
+
+impl Limits {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(Running::default()),
+            free: Condvar::new(),
+        }
+    }
+
+    /// The slot for `repository`, waiting until no check of that repository
+    /// runs and fewer than [`MAX_CONCURRENT`] run in all.
+    fn acquire(self: &Arc<Self>, repository: &str) -> Slot {
+        let mut state = self.lock();
+        loop {
+            if take(&mut state, repository) {
+                return Slot {
+                    limits: Arc::clone(self),
+                    repository: repository.to_string(),
+                };
+            }
+            state = self
+                .free
+                .wait(state)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
+    fn release(&self, repository: &str) {
+        {
+            let mut state = self.lock();
+            state.repositories.remove(repository);
+            state.total = state.total.saturating_sub(1);
+        }
+        // Both a check of this repository and a check of any other may now
+        // find room, so every waiter looks again.
+        self.free.notify_all();
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Running> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// Records a check of `repository` as running when there is room for it.
+fn take(state: &mut Running, repository: &str) -> bool {
+    if state.total >= MAX_CONCURRENT || state.repositories.contains(repository) {
+        return false;
+    }
+    state.total += 1;
+    state.repositories.insert(repository.to_string());
+    true
+}
+
+/// One running check's claim on its repository and on a share of the machine.
+struct Slot {
+    limits: Arc<Limits>,
+    repository: String,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.limits.release(&self.repository);
     }
 }
 
@@ -543,6 +642,9 @@ mod tests {
         checks: PathBuf,
         repo: PathBuf,
         project: Project,
+        /// A path both checks of the concurrency test share, so two checks
+        /// running together cannot both take it.
+        guard: PathBuf,
         trees: BTreeMap<&'static str, String>,
     }
 
@@ -557,20 +659,32 @@ mod tests {
             git(&repo, &["config", "user.email", "test@example.com"]);
             std::fs::write(repo.join(".gitignore"), ".env\n").expect("ignore file written");
 
-            let states = [
-                ("passing", "test:\n\t@echo all tests pass\n"),
-                ("failing", "test:\n\t@echo failing tests >&2; exit 1\n"),
-                ("slow", "test:\n\t@sleep 30\n"),
-                ("missing-deps", "test:\n\t@vitest run\n"),
-                ("prints-path", "test:\n\t@pwd\n"),
-                ("priority", "test:\n\t@ps -o nice= -p $$$$\n"),
+            let guard = root.join("check-guard");
+            let states: Vec<(&'static str, String)> = vec![
+                ("passing", "test:\n\t@echo all tests pass\n".to_string()),
+                (
+                    "failing",
+                    "test:\n\t@echo failing tests >&2; exit 1\n".to_string(),
+                ),
+                ("slow", "test:\n\t@sleep 30\n".to_string()),
+                ("missing-deps", "test:\n\t@vitest run\n".to_string()),
+                ("prints-path", "test:\n\t@pwd\n".to_string()),
+                ("priority", "test:\n\t@ps -o nice= -p $$$$\n".to_string()),
                 (
                     "copy-files",
-                    "test:\n\t@test -f .env && echo config present\n",
+                    "test:\n\t@test -f .env && echo config present\n".to_string(),
                 ),
                 (
                     "many-lines",
-                    "test:\n\t@i=1; while [ $$i -le 250 ]; do echo \"line $$i\"; i=$$((i+1)); done\n",
+                    "test:\n\t@i=1; while [ $$i -le 250 ]; do echo \"line $$i\"; i=$$((i+1)); done\n"
+                        .to_string(),
+                ),
+                (
+                    "guard",
+                    format!(
+                        "test:\n\t@mkdir {0} || exit 9; sleep 0.2; rmdir {0}\n",
+                        guard.display()
+                    ),
                 ),
             ];
             let mut trees = BTreeMap::new();
@@ -596,6 +710,7 @@ mod tests {
                     },
                 },
                 repo,
+                guard,
                 trees,
                 _dir: dir,
             }
@@ -1006,6 +1121,88 @@ mod tests {
         );
         assert!(!folder.exists());
         assert!(!git(&f.repo, &["worktree", "list", "--porcelain"]).contains("fix-login-4-7"));
+    }
+
+    /// Starts a thread that takes a slot and reports the moment it has it.
+    fn waiter(
+        limits: &std::sync::Arc<Limits>,
+        repository: &str,
+    ) -> (std::sync::mpsc::Receiver<()>, std::thread::JoinHandle<()>) {
+        let (started, waiting) = std::sync::mpsc::channel();
+        let limits = std::sync::Arc::clone(limits);
+        let repository = repository.to_string();
+        let handle = std::thread::spawn(move || {
+            let _slot = limits.acquire(&repository);
+            started.send(()).expect("the waiting check reports");
+        });
+        (waiting, handle)
+    }
+
+    #[test]
+    fn a_second_check_of_one_repository_waits_for_the_first() {
+        let limits = std::sync::Arc::new(Limits::new());
+        let first = limits.acquire("repo");
+        let (waiting, second) = waiter(&limits, "repo");
+
+        assert!(
+            waiting.recv_timeout(Duration::from_millis(150)).is_err(),
+            "two checks of one repository ran together"
+        );
+        drop(first);
+        waiting
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the waiting check starts once the repository is free");
+        second.join().expect("the waiting thread finished");
+    }
+
+    #[test]
+    fn a_third_check_waits_while_two_are_running() {
+        let limits = std::sync::Arc::new(Limits::new());
+        let held = [limits.acquire("one"), limits.acquire("two")];
+        let (waiting, third) = waiter(&limits, "three");
+
+        assert!(
+            waiting.recv_timeout(Duration::from_millis(150)).is_err(),
+            "three checks ran at once"
+        );
+        drop(held);
+        waiting
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the waiting check starts once one finishes");
+        third.join().expect("the waiting thread finished");
+    }
+
+    #[test]
+    fn two_checks_of_one_repository_run_one_after_the_other() {
+        let f = std::sync::Arc::new(Fixture::new());
+        let runner = runner(&f);
+        let mut checks = Vec::new();
+        for turn in [4, 5] {
+            let f = std::sync::Arc::clone(&f);
+            let runner = runner.clone();
+            checks.push(std::thread::spawn(move || {
+                runner
+                    .run(
+                        &CheckTarget {
+                            lane: "fix-login",
+                            turn,
+                            project: &f.project,
+                            tree: f.tree("guard"),
+                        },
+                        &CheckRequest::new(CheckKind::Tests, None),
+                    )
+                    .expect("the Makefile answers the claim")
+                    .outcome
+            }));
+        }
+        for check in checks {
+            assert_eq!(
+                check.join().expect("the check thread finished"),
+                CheckOutcome::Held,
+                "the two checks of one repository ran together"
+            );
+        }
+        assert!(!f.guard.exists());
     }
 
     #[test]
