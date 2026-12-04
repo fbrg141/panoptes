@@ -671,6 +671,40 @@ async fn a_restore_point_that_is_gone_is_refused() {
 }
 
 #[tokio::test]
+async fn an_undo_after_a_restore_reports_its_own_record() {
+    // The window picks the undo a ⌘Z takes from this read, so the read has to
+    // name the group in force and never the one already put back.
+    let f = undo_fixture();
+    let (_code, lane, key, sink) = open_lane(&f).await;
+    let repo = worktree_path(&lane);
+    run_turn(&f, lane.id, 1, &key, &sink, || {
+        fs::write(repo.join("agent.txt"), "agent\n").unwrap()
+    })
+    .await;
+
+    let first = f.service.undo_turn(&key, 1).await.unwrap();
+    f.service.restore_undo(first.undo_id).await.unwrap();
+    let second = f.service.undo_turn(&key, 1).await.unwrap();
+    assert_ne!(
+        second.undo_id, first.undo_id,
+        "a second undo is its own record"
+    );
+
+    let turns = f.service.turns(&key).await.unwrap();
+    let undo = turns[0].undo.as_ref().expect("the turn carries its undo");
+    assert_eq!(
+        (undo.id, undo.state),
+        (second.undo_id, UndoState::Applied),
+        "the turn reports the group that is out now"
+    );
+    // The first group stays in the store as the record of what happened.
+    let rows = f.service.store.lock().lane_undos(lane.id).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].state, UndoState::Restored);
+    assert_eq!(rows[1].state, UndoState::Applied);
+}
+
+#[tokio::test]
 async fn a_turns_undo_state_survives_a_reload_and_a_restore() {
     // The flag comes from the store here, so the same service can switch it
     // off again and the records stay readable.
