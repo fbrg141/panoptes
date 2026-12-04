@@ -1825,6 +1825,75 @@ mod tests {
     proptest! {
         #![proptest_config(case_config())]
 
+        /// Whatever shape the folder a turn left where a file was, the undo
+        /// either writes the tree it planned or writes nothing at all: a
+        /// refusal is never a half-written worktree, and a folder the plan
+        /// cannot account for is still there afterwards.
+        #[test]
+        fn an_undo_that_is_refused_leaves_the_worktree_alone(
+            entries in prop::collection::vec(
+                (
+                    prop::sample::select(vec!["one", "two", "three", "keep"]),
+                    prop::option::of(crate::test_support::arb_file_body()),
+                ),
+                0..=3,
+            )
+        ) {
+            let mut seen = HashSet::new();
+            let entries: Vec<(String, Option<String>)> = entries
+                .into_iter()
+                .filter(|(name, _)| seen.insert(name.to_string()))
+                .map(|(name, body)| (name.to_string(), body))
+                .collect();
+            let fixture = Fixture::new();
+            fixture.write("e", "a plain file\n");
+            fixture.commit("base");
+            let turn = fixture.turn(&|f| {
+                f.remove("e");
+                for (name, body) in &entries {
+                    let path = format!("e/{name}");
+                    match body {
+                        Some(body) => f.write(&path, body),
+                        // Git records no empty folder, so the plan can know
+                        // nothing about this one.
+                        None => std::fs::create_dir_all(f.path().join(&path)).expect("a folder"),
+                    }
+                }
+            });
+            let plan = plan_revert(fixture.path(), fixture.path(), std::slice::from_ref(&turn))
+                .expect("a plan");
+            let before = fixture.disk();
+            let folders: Vec<String> = entries
+                .iter()
+                .filter(|(_, body)| body.is_none())
+                .map(|(name, _)| format!("e/{name}"))
+                .collect();
+
+            match apply_plan(fixture.path(), &plan) {
+                Ok(Applied::Wrote { tree }) => {
+                    prop_assert_eq!(&tree, &plan.result_tree);
+                    prop_assert_eq!(fixture.snapshot(), plan.result_tree.clone());
+                }
+                Ok(Applied::Stale { .. }) => {
+                    prop_assert!(false, "a plan against its own worktree went stale");
+                }
+                Err(_) => {
+                    prop_assert_eq!(
+                        fixture.disk(),
+                        before,
+                        "a refused plan changed the worktree"
+                    );
+                    for folder in &folders {
+                        prop_assert!(
+                            fixture.path().join(folder).is_dir(),
+                            "a refused plan removed {}",
+                            folder
+                        );
+                    }
+                }
+            }
+        }
+
         /// Undo then restore: recording the pre-undo tree as the restore point
         /// and merging it back gives exactly the tree the worktree held.
         #[test]
