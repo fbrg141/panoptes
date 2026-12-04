@@ -159,7 +159,9 @@ impl AgentSession for ClaudeSession {
     async fn history(&self) -> anyhow::Result<Vec<Message>> {
         let file = self.file.clone();
         let rows = tokio::task::spawn_blocking(move || map::rows(&file)).await??;
-        Ok(map::history(&rows))
+        // A window can open in the middle of a turn, where a call has no
+        // result yet and has not failed either.
+        Ok(map::history(&rows, self.running.load(Ordering::Relaxed)))
     }
 
     async fn prompt(
