@@ -154,6 +154,16 @@ impl Registry {
                 .any(|session| session.lane == Some(lane_id))
     }
 
+    /// The status of the lane's live session, when one is open. A preview
+    /// session reads history and writes nothing, so it never decides this.
+    pub(super) async fn lane_status(&self, lane_id: i64) -> Option<SessionStatus> {
+        self.open()
+            .await
+            .values()
+            .find(|session| session.lane == Some(lane_id) && !session.preview)
+            .map(|session| session.status.lock().unwrap().status())
+    }
+
     pub(super) async fn lanes_in_use(&self) -> HashSet<i64> {
         let mut lanes: HashSet<i64> = self
             .starting

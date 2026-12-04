@@ -7,13 +7,27 @@ use std::sync::{Mutex, OnceLock};
 
 use super::error::err;
 use super::{Service, ServiceResult};
-use crate::features::{self, FeatureFlag};
+use crate::features::{self, Feature, FeatureFlag};
 
 impl Service {
     /// The flags in force: the environment this service was built with, then
     /// the row the user set in Labs, then the compiled default. A name this
     /// build does not know is reported once and ignored.
     pub async fn features(&self) -> ServiceResult<Vec<FeatureFlag>> {
+        self.resolved_features().await
+    }
+
+    /// Whether one flag is on, resolved exactly as [`Service::features`]
+    /// resolves it. A step that ships dark asks this before it reads a row or
+    /// writes an object, so a flag that is off changes nothing.
+    pub(super) async fn flag_enabled(&self, feature: Feature) -> ServiceResult<bool> {
+        let flags = self.resolved_features().await?;
+        Ok(flags
+            .iter()
+            .any(|flag| flag.name == feature.name() && flag.enabled))
+    }
+
+    async fn resolved_features(&self) -> ServiceResult<Vec<FeatureFlag>> {
         let stored = self
             .store
             .call(|store| store.stored_features())

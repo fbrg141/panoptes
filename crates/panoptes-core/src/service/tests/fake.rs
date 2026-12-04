@@ -186,13 +186,19 @@ pub(super) struct Fixture {
 }
 
 pub(super) fn fixture(harness: FakeHarness) -> Fixture {
+    fixture_with_features(harness, "")
+}
+
+/// The same, with the flag overrides the test states rather than the ones the
+/// shell that runs it happens to have.
+pub(super) fn fixture_with_features(harness: FakeHarness, features_env: &str) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let harness = Arc::new(harness);
     let events: Arc<std::sync::Mutex<Vec<SessionEvent>>> = Arc::default();
     let sink = events.clone();
     let emitted: Arc<tokio::sync::Notify> = Arc::default();
     let wake = emitted.clone();
-    let service = Service::new(
+    let service = Service::with_features_env(
         vec![harness.clone()],
         Store::open(dir.path()).unwrap(),
         dir.path().join("lanes"),
@@ -202,6 +208,7 @@ pub(super) fn fixture(harness: FakeHarness) -> Fixture {
             // event emitted before a test starts waiting is not lost.
             wake.notify_one();
         }),
+        features_env.to_string(),
     )
     .with_event_log(EventLog::open(&dir.path().join("logs")));
     Fixture {

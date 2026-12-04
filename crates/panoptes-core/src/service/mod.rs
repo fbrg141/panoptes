@@ -47,6 +47,7 @@ mod sessions;
 mod status;
 mod store;
 mod turns;
+mod undo;
 mod writers;
 
 pub use error::{ErrorKind, ServiceError, ServiceResult};
@@ -56,6 +57,7 @@ pub use lanes::{ArchiveLaneOutcome, DeleteLaneOutcome};
 pub use listing::{BusyWriter, LaneNavigation, Listing, Session};
 pub use sessions::{AdoptionOutcome, OpenedSession};
 pub use turns::{TurnSummary, TurnWorktreeSummary};
+pub use undo::{UndoOutcome, UndoPreview, UndoWorktreeChange, UndoWorktreePreview};
 
 use registry::Registry;
 #[cfg(test)]
@@ -81,6 +83,10 @@ pub struct Service {
     /// Turn worktree counts already computed, keyed by lane, turn and
     /// project. A written snapshot never changes, so each is kept.
     turn_counts: std::sync::Mutex<HashMap<(i64, u32, i64), turns::TurnCounts>>,
+    /// The paths each turn worktree changed, keyed the same way, so an undo
+    /// preview can name the later turns that touched the turn's files
+    /// without a Git call per later turn.
+    turn_paths: std::sync::Mutex<HashMap<(i64, u32, i64), Vec<String>>>,
     /// `PANOPTES_FEATURES` as read when this service was built, so one run's
     /// overrides stay fixed while the app is up.
     features_env: String,
@@ -120,6 +126,7 @@ impl Service {
             store: shared_store.clone(),
             turns: turns::TurnCoordinator::new(shared_store),
             turn_counts: std::sync::Mutex::default(),
+            turn_paths: std::sync::Mutex::default(),
             features_env,
             lanes_root,
             lane_cancellations: Arc::default(),

@@ -976,9 +976,9 @@ pub struct TurnWorktreeSummary {
 /// A count already computed for one worktree of one turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct TurnCounts {
-    files: u64,
-    added: u64,
-    removed: u64,
+    pub(super) files: u64,
+    pub(super) added: u64,
+    pub(super) removed: u64,
 }
 
 /// One worktree diff still to compute outside the async runtime.
@@ -1025,7 +1025,7 @@ impl Service {
     /// The counts of every worktree whose snapshots prove a diff, from the
     /// cache where it can and from Git where it cannot. Everything else is
     /// left out, so the caller reports it as unavailable.
-    async fn count_turns(
+    pub(super) async fn count_turns(
         &self,
         lane_id: i64,
         turns: &[Turn],
@@ -1095,18 +1095,33 @@ impl Service {
 }
 
 /// The trees a worktree's turn changed, when the row has both and no error
+/// says they cannot be trusted. The reason a turn cannot be compared is kept
+/// for the undo preview, which shows missing evidence as missing.
+pub(super) fn turn_range(worktree: &TurnWorktree) -> Result<TreeRange, String> {
+    if worktree.boundary == Boundary::Unavailable {
+        return Err("The turn's starting point was never recorded".to_string());
+    }
+    if let Some(error) = &worktree.error {
+        return Err(format!("The turn's before snapshot failed: {error}"));
+    }
+    if let Some(error) = &worktree.after_error {
+        return Err(format!("The turn's after snapshot failed: {error}"));
+    }
+    let from = worktree
+        .before_tree
+        .clone()
+        .ok_or_else(|| "The turn's before snapshot is missing".to_string())?;
+    let to = worktree
+        .after_tree
+        .clone()
+        .ok_or_else(|| "The turn's after snapshot is missing".to_string())?;
+    Ok(TreeRange { from, to })
+}
+
+/// The trees a worktree's turn changed, when the row has both and no error
 /// says they cannot be trusted.
 fn snapshot_range(worktree: &TurnWorktree) -> Option<TreeRange> {
-    if worktree.boundary == Boundary::Unavailable
-        || worktree.error.is_some()
-        || worktree.after_error.is_some()
-    {
-        return None;
-    }
-    Some(TreeRange {
-        from: worktree.before_tree.clone()?,
-        to: worktree.after_tree.clone()?,
-    })
+    turn_range(worktree).ok()
 }
 
 fn summaries(
