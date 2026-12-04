@@ -492,17 +492,34 @@ fn collect_named(root: &Path, directory: &Path, name: &str, found: &mut Vec<Stri
     }
 }
 
+/// The priority a check runs at: [`NICENESS`], or the priority Panoptes itself
+/// inherited when that is already the lower of the two. A check therefore never
+/// runs at a higher priority than the process around it, and its own value does
+/// not depend on what it inherited.
+fn check_priority(inherited: i32) -> i32 {
+    inherited.max(NICENESS)
+}
+
 /// Runs `command` at a lower priority. The value is inherited by everything the
-/// command starts, so a check's compilers and test runners stay quiet too.
+/// command starts, so a check's compilers and test runners stay quiet too, and a
+/// child that cannot be given it fails to start rather than running beside the
+/// agent at full speed.
 fn lower_priority(command: &mut Command) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // SAFETY: the child runs this one call, which is async-signal-safe,
+        // SAFETY: the child runs these calls, which are async-signal-safe,
         // before it execs the command; nothing else happens in between.
         unsafe {
             command.pre_exec(|| {
-                libc::nice(NICENESS);
+                // `setpriority` sets the value outright, where `nice` adds to
+                // whatever the child inherited: a check started by a Panoptes
+                // that is already lowered would ask for the sum of the two and
+                // land at a priority nobody chose.
+                let target = check_priority(libc::getpriority(libc::PRIO_PROCESS, 0));
+                if libc::setpriority(libc::PRIO_PROCESS, 0, target) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
                 Ok(())
             });
         }
@@ -767,6 +784,55 @@ mod tests {
         )
     }
 
+    /// The priority the test's own process runs at, which is what a check's
+    /// child inherits before it asks for its own.
+    fn own_priority() -> i32 {
+        #[cfg(unix)]
+        {
+            unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) }
+        }
+        #[cfg(not(unix))]
+        {
+            0
+        }
+    }
+
+    /// The priority a command reports for itself when it starts `nice_by` lower
+    /// than its parent, or exactly as its parent did, and then runs the same
+    /// way [`CheckRunner::execute`] runs a check when `lower` is set: through
+    /// [`lower_priority`] and the shared runner. The niced start stands in for a
+    /// Panoptes that already runs at a lower priority than a check asks for.
+    ///
+    /// `/bin/ps` is named outright so the answer is the system's own reading and
+    /// not whatever a `PATH` entry shadows `ps` with.
+    #[cfg(unix)]
+    fn started_priority(nice_by: i32, lower: bool) -> i32 {
+        use std::os::unix::process::CommandExt;
+
+        let mut command = Command::new("sh");
+        command.arg("-c").arg("/bin/ps -o nice= -p $$");
+        if nice_by != 0 {
+            // SAFETY: as in `lower_priority`, the child makes one
+            // async-signal-safe call before it execs the command.
+            unsafe {
+                command.pre_exec(move || {
+                    libc::nice(nice_by);
+                    Ok(())
+                });
+            }
+        }
+        if lower {
+            lower_priority(&mut command);
+        }
+        let output = output_within(&mut command, TIMEOUT)
+            .expect("the command started")
+            .expect("the command finished");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .find_map(|line| line.trim().parse().ok())
+            .expect("the command reported its priority")
+    }
+
     #[test]
     fn a_passing_tree_holds_and_a_failing_tree_is_false() {
         let f = Fixture::new();
@@ -956,7 +1022,13 @@ mod tests {
         let f = Fixture::new();
         let result = check(&runner(&f), &f.project, f.tree("priority"))
             .expect("the Makefile answers the claim");
-        assert_eq!(result.outcome, CheckOutcome::Held);
+        assert_eq!(
+            result.outcome,
+            CheckOutcome::Held,
+            "Panoptes runs at {}: {:?}",
+            own_priority(),
+            result.output
+        );
         let niceness: i32 = result
             .output
             .iter()
@@ -964,7 +1036,32 @@ mod tests {
             .expect("the command reported its priority");
         assert!(
             niceness >= NICENESS,
-            "the check ran at {niceness}, not below {NICENESS}"
+            "the check ran at {niceness}, not below {NICENESS}; Panoptes runs at {}: {:?}",
+            own_priority(),
+            result.output
+        );
+    }
+
+    #[test]
+    fn a_checks_priority_is_the_lower_of_its_own_and_the_one_it_inherited() {
+        assert_eq!(check_priority(0), NICENESS);
+        assert_eq!(check_priority(NICENESS), NICENESS);
+        assert_eq!(check_priority(NICENESS + 7), NICENESS + 7);
+        // A process that inherited a higher priority than a check asks for,
+        // which is what left a check running at 0 in CI.
+        assert_eq!(check_priority(-NICENESS), NICENESS);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_check_does_not_add_to_the_priority_it_inherits() {
+        // A Panoptes that already runs lower starts its checks at that priority
+        // or at `NICENESS`, whichever is lower, and never at the sum of the two.
+        let inherited = started_priority(12, false);
+        assert_eq!(
+            started_priority(12, true),
+            inherited.max(NICENESS),
+            "the check added its priority to the {inherited} it inherited"
         );
     }
 
