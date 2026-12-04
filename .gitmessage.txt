@@ -3,7 +3,7 @@
 #
 # Keep each commit to one logical change, including its tests and docs.
 # Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
-# Useful scopes: app, core, harness, pi, docs, scripts, ci, release.
+# Useful scopes: app, core, harness, pi, claude, docs, scripts, ci, release.
 # Add ! after the type/scope for a breaking change: feat(core)!: ...
 #
 # Aim for a 50-character subject; 72 is the limit. Use the imperative mood
