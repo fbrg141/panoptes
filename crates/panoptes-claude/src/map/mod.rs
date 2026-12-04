@@ -11,8 +11,11 @@ mod live;
 mod message;
 mod tools;
 
+pub(crate) use content::text_of;
 pub use history::{history, rows};
 pub use live::EventMapper;
+pub(crate) use live::INTERRUPT_MARKER;
+pub(crate) use message::iso_millis;
 
 #[cfg(test)]
 mod properties;

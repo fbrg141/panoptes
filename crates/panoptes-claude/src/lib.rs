@@ -13,5 +13,6 @@
 
 pub mod locate;
 pub mod map;
+pub mod sessions;
 
 pub use locate::{ClaudeInstall, config_dir, locate, project_dir, projects_dir, session_file};
