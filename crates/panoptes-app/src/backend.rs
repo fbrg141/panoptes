@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use panoptes_core::eventlog::{self, EventLog, LogSnapshot};
+use panoptes_core::features::{Feature, FeatureFlag};
 use panoptes_core::service::{Service, ServiceError, SessionEvent};
 use panoptes_core::store::{Preferences, Store};
 use panoptes_harness::Harness;
@@ -94,6 +95,7 @@ impl Backend {
         if let Err(error) = runtime.block_on(service.reconcile_turns()) {
             eprintln!("Could not reconcile turn checkpoints: {error:#}");
         }
+        sweep_check_trees(&runtime, &service, &paths.checks_root);
         let service = Arc::new(service);
         Ok(Started {
             backend: Arc::new(Self {
@@ -184,6 +186,9 @@ impl Backend {
 struct Paths {
     data_dir: PathBuf,
     lanes_root: PathBuf,
+    /// Where a claim check materialises the turn's tree, next to the store so a
+    /// debug build never shares it with a release one.
+    checks_root: PathBuf,
 }
 
 impl Paths {
@@ -191,22 +196,58 @@ impl Paths {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .context("Could not find the home folder")?;
-        let data_dir = app_data_dir(&home);
+        Ok(Self::for_home(&home))
+    }
+
+    /// The folders this build uses for one home folder. Debug builds keep their
+    /// own store, lane worktrees and check trees, so a schema step or a check
+    /// can be reworked freely until it ships.
+    fn for_home(home: &Path) -> Self {
+        let data_dir = app_data_dir(home);
         let panoptes_home = home.join("Panoptes");
-        // Debug builds keep their own store and lanes, so a schema step can be
-        // reworked freely until it ships.
-        Ok(if cfg!(debug_assertions) {
+        if cfg!(debug_assertions) {
+            let data_dir = data_dir.join("dev");
             Self {
-                data_dir: data_dir.join("dev"),
+                checks_root: data_dir.join("checks"),
+                data_dir,
                 lanes_root: panoptes_home.join("dev").join("lanes"),
             }
         } else {
             Self {
+                checks_root: data_dir.join("checks"),
                 data_dir,
                 lanes_root: panoptes_home.join("lanes"),
             }
-        })
+        }
     }
+}
+
+/// Removes the check trees an earlier run left behind, before any new check
+/// names a folder of its own. A check tree is disposable, so whatever is there
+/// now is nobody's.
+fn sweep_check_trees(runtime: &tokio::runtime::Runtime, service: &Service, root: &Path) {
+    let flags = match runtime.block_on(service.features()) {
+        Ok(flags) => flags,
+        Err(error) => {
+            eprintln!("Could not read the feature flags: {error}");
+            return;
+        }
+    };
+    if !claim_checks_enabled(&flags) {
+        return;
+    }
+    for failure in panoptes_core::checks::run::sweep(root).failures {
+        eprintln!("{failure}");
+    }
+}
+
+/// Whether claim checks are on for this run. They ship dark, and with the flag
+/// off no check tree is ever made, so none is swept: the app starts exactly as
+/// it did before the step.
+fn claim_checks_enabled(flags: &[FeatureFlag]) -> bool {
+    flags
+        .iter()
+        .any(|flag| flag.name == Feature::ClaimChecks.name() && flag.enabled)
 }
 
 /// The app data folder for [`IDENTIFIER`], where the Tauri app kept it too.
@@ -262,6 +303,33 @@ impl Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_check_sweep_happens_only_with_claim_checks_on() {
+        let stored = |enabled: bool| FeatureFlag {
+            name: Feature::ClaimChecks.name(),
+            label: Feature::ClaimChecks.label(),
+            detail: Feature::ClaimChecks.detail(),
+            enabled,
+        };
+        assert!(!claim_checks_enabled(&[]));
+        assert!(!claim_checks_enabled(&[stored(false)]));
+        assert!(claim_checks_enabled(&[stored(true)]));
+    }
+
+    #[test]
+    fn check_trees_sit_in_the_data_folder_this_build_uses() {
+        let home = Path::new("/Users/someone");
+        let paths = Paths::for_home(home);
+        let data_dir = app_data_dir(home);
+        let expected = if cfg!(debug_assertions) {
+            data_dir.join("dev/checks")
+        } else {
+            data_dir.join("checks")
+        };
+        assert_eq!(paths.checks_root, expected);
+        assert_eq!(paths.data_dir, expected.parent().expect("a checks folder"));
+    }
 
     #[test]
     fn the_data_folder_is_the_one_earlier_versions_used() {
