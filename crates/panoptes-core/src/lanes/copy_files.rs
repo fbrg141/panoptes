@@ -96,7 +96,10 @@ pub(super) fn restore_copy_files(
     Ok(())
 }
 
-pub(super) fn copy_files(project: &Project, destination: &Path) -> anyhow::Result<()> {
+/// Copies the project's local files into `destination`, such as a new lane
+/// worktree or a materialised check tree. Missing sources (the usual case for
+/// `.env`) are simply absent.
+pub(crate) fn copy_files(project: &Project, destination: &Path) -> anyhow::Result<()> {
     let repo = Path::new(&project.repo);
     for relative in &project.settings.copy_files {
         let source = repo.join(relative);

@@ -19,6 +19,7 @@ pub(crate) mod turn;
 pub(crate) use archive::archive_recovering;
 pub(crate) use branch::create_branch_here;
 pub(crate) use checkpoint::{snapshot_tree, snapshot_tree_tagged};
+pub(crate) use copy_files::copy_files as copy_configured_files;
 pub(crate) use create::{create, discard_created};
 pub(crate) use delete::delete_confirmed;
 pub(crate) use inspect::{archive_preservation, work};
