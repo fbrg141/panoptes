@@ -12,5 +12,6 @@
 //! the trait's defaults alone.
 
 pub mod locate;
+pub mod map;
 
 pub use locate::{ClaudeInstall, config_dir, locate, project_dir, projects_dir, session_file};
