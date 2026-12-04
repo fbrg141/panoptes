@@ -23,6 +23,7 @@ use crate::lanes::turn::{
 use crate::store::turns::{
     Boundary, SettleResult, SnapshotResult, Turn, TurnOutcome, TurnWorktree,
 };
+use crate::store::undos::{TurnUndo, UndoKind, UndoState};
 use crate::store::{Lane, LaneState, Project, Store};
 
 /// Per-process state for lane turns. Every method drops the state lock before
@@ -954,6 +955,25 @@ pub struct TurnSummary {
     pub started_at: i64,
     pub settled_at: Option<i64>,
     pub worktrees: Vec<TurnWorktreeSummary>,
+    /// The turn's newest undo record, when one was made. It reads from the
+    /// store, so a window that reloads shows the same undone turn as the one
+    /// that undid it.
+    pub undo: Option<TurnUndoSummary>,
+}
+
+/// A turn's newest undo record: what a restore takes back, and whether the
+/// work is still out. A turn undone more than once reports the record in
+/// force, never the history of the earlier ones.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnUndoSummary {
+    /// The group's first record, which is what a restore is given.
+    pub id: i64,
+    pub group_id: String,
+    pub kind: UndoKind,
+    /// The short reason a rewind gave; undo records carry none.
+    pub why: Option<String>,
+    pub state: UndoState,
 }
 
 /// What one turn changed in one worktree. The counts stay `None` unless the
@@ -1001,11 +1021,12 @@ impl Service {
         let Some(session_id) = panoptes_id(session_key) else {
             return Ok(Vec::new());
         };
-        let (lane_id, turns, projects) = self
+        let (lane_id, turns, projects, undos) = self
             .store
             .call(move |store| {
                 let session = store.session(session_id)?;
                 let turns = store.lane_turns(session.lane_id)?;
+                let undos = store.lane_undos(session.lane_id)?;
                 let mut projects = HashMap::new();
                 for worktree in turns.iter().flat_map(|turn| &turn.worktrees) {
                     if let std::collections::hash_map::Entry::Vacant(entry) =
@@ -1014,12 +1035,12 @@ impl Service {
                         entry.insert(store.project(worktree.project_id)?);
                     }
                 }
-                Ok((session.lane_id, turns, projects))
+                Ok((session.lane_id, turns, projects, undos))
             })
             .await
             .map_err(err)?;
         let counts = self.count_turns(lane_id, &turns, &projects).await?;
-        summaries(lane_id, turns, &projects, &counts).map_err(err)
+        summaries(lane_id, turns, &projects, &counts, &undos).map_err(err)
     }
 
     /// The counts of every worktree whose snapshots prove a diff, from the
@@ -1129,7 +1150,9 @@ fn summaries(
     turns: Vec<Turn>,
     projects: &HashMap<i64, Project>,
     counts: &HashMap<(u32, i64), TurnCounts>,
+    undos: &[TurnUndo],
 ) -> anyhow::Result<Vec<TurnSummary>> {
+    let latest = latest_undos(undos);
     turns
         .into_iter()
         .map(|turn| {
@@ -1143,9 +1166,36 @@ fn summaries(
                 started_at: turn.started_at,
                 settled_at: turn.settled_at,
                 worktrees: worktree_summaries(number, turn.worktrees, projects, counts)?,
+                undo: latest.get(&number).cloned(),
             })
         })
         .collect()
+}
+
+/// Each turn's newest undo record, as its group stands.
+///
+/// A group is written and restored as one act, so any of its rows reports the
+/// same state, and its lowest id is the record a restore names. Records come
+/// oldest first, so walking them backwards finds the one in force first.
+fn latest_undos(undos: &[TurnUndo]) -> HashMap<u32, TurnUndoSummary> {
+    let mut first: HashMap<&str, i64> = HashMap::new();
+    for row in undos {
+        first
+            .entry(row.group_id.as_str())
+            .and_modify(|id| *id = (*id).min(row.id))
+            .or_insert(row.id);
+    }
+    let mut latest: HashMap<u32, TurnUndoSummary> = HashMap::new();
+    for row in undos.iter().rev() {
+        latest.entry(row.turn).or_insert_with(|| TurnUndoSummary {
+            id: first.get(row.group_id.as_str()).copied().unwrap_or(row.id),
+            group_id: row.group_id.clone(),
+            kind: row.kind,
+            why: row.why.clone(),
+            state: row.state,
+        });
+    }
+    latest
 }
 
 fn worktree_summaries(
