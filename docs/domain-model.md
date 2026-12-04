@@ -218,6 +218,20 @@ claim no command can answer shows nothing either. Detection and runs are
 guarded by the `claim_checks` flag; while it is off nothing is detected and no
 command runs.
 
+Detection reads only the turn's final assistant message, and only through a
+fixed phrase table: it asks no model. A claim is a statement that the tests
+pass, that it builds, that the lint is clean or that the types check ("all
+tests pass", "build succeeds", "no lint errors", "typecheck passes"),
+matched without regard to case and only as whole words. Quoted text makes no
+claim, whether it is an inline code span, a fenced block or a blockquote line,
+because the agent pasted it from the run; neither does a negated clause ("not
+all tests pass", "couldn't run tests", "there is no proof the tests pass"),
+or a bare verb with nothing to act on ("the build fails", "the api build took
+a minute"). A claim may name the packages it is about ("api and web still
+build"), which makes one claim per name, lowercased; a claim with no name
+covers every repository the turn touched. Each kind and name yields one claim,
+quoted in the agent's own words.
+
 Discovery takes no setup. For each claimed kind, the first source that defines
 it answers: `package.json` scripts (`test`, `build`, `lint`, `typecheck`, run
 with the package manager the nearest lockfile names, pnpm, yarn, npm or bun, or
