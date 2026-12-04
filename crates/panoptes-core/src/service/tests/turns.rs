@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use panoptes_harness::{HarnessEvent, PromptMode, PromptOutcome, QueuedPrompt};
 
+use crate::service::{SessionEvent, SessionUpdate};
+
 use super::fake::*;
 use crate::git::ref_exists;
 use crate::store::UndoKind;
@@ -880,4 +882,133 @@ async fn turn_counts_are_kept_per_lane_and_turn() {
     // Asked again, each lane keeps its own answer.
     assert_eq!(f.service.turns(&opened_a.key).await.unwrap(), lanes);
     assert_eq!(f.service.turns(&opened_b.key).await.unwrap(), other);
+}
+
+#[tokio::test]
+async fn a_turn_is_readable_the_moment_its_run_settles() {
+    let f = fixture(FakeHarness::default());
+    let (_code, lane) = lane_of(&f).await;
+    let opened = f.service.create(lane.id, "fake").await.unwrap();
+    let repo = PathBuf::from(&lane.worktrees[0].path);
+    assert_eq!(
+        f.service
+            .prompt(
+                &opened.key,
+                "Fix login".into(),
+                Vec::new(),
+                PromptMode::Start
+            )
+            .await
+            .unwrap(),
+        PromptOutcome::Started
+    );
+    let sink = f.harness.sinks.lock().unwrap()[0].clone();
+    sink.send(HarnessEvent::RunStarted).unwrap();
+    settle().await;
+    fs::write(repo.join("agent.txt"), "agent\n").unwrap();
+    sink.send(HarnessEvent::RunSettled { aborted: false })
+        .unwrap();
+    // A window reads the lane's turns as soon as it sees the run settle, so
+    // the after snapshot and its counts are already there. Reading them a
+    // moment later would hide the race this asserts against.
+    wait_for_event(&f, "the run settling", |event| {
+        matches!(
+            event.event,
+            SessionUpdate::Harness(HarnessEvent::RunSettled { .. })
+        )
+    })
+    .await;
+    let turns = f.service.turns(&opened.key).await.unwrap();
+
+    assert_eq!(turns.len(), 1);
+    let worktree = &turns[0].worktrees[0];
+    assert!(worktree.available, "the settled turn had no snapshots yet");
+    assert_eq!(
+        (worktree.files_changed, worktree.added, worktree.removed),
+        (Some(1), Some(1), Some(0))
+    );
+}
+
+/// The one event that tells a window the run settled.
+fn is_run_settled(event: &SessionEvent) -> bool {
+    matches!(
+        event.event,
+        SessionUpdate::Harness(HarnessEvent::RunSettled { .. })
+    )
+}
+
+/// Lets the thread that holds the store go, whether the test finishes or
+/// fails: a failed assertion must report itself instead of leaving a blocking
+/// task waiting for a lock no one releases.
+struct Release(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Whether a window has already been told the run settled.
+fn heard_run_settled(f: &Fixture) -> bool {
+    f.events.lock().unwrap().iter().any(is_run_settled)
+}
+
+#[tokio::test]
+async fn the_window_hears_a_run_settle_only_once_its_turn_is_recorded() {
+    let f = fixture(FakeHarness::default());
+    let (_code, lane) = lane_of(&f).await;
+    let opened = f.service.create(lane.id, "fake").await.unwrap();
+    let repo = PathBuf::from(&lane.worktrees[0].path);
+    assert_eq!(
+        f.service
+            .prompt(
+                &opened.key,
+                "Fix login".into(),
+                Vec::new(),
+                PromptMode::Start
+            )
+            .await
+            .unwrap(),
+        PromptOutcome::Started
+    );
+    let sink = f.harness.sinks.lock().unwrap()[0].clone();
+    sink.send(HarnessEvent::RunStarted).unwrap();
+    settle().await;
+    fs::write(repo.join("agent.txt"), "agent\n").unwrap();
+
+    // Another thread holds the store, so the turn cannot be recorded yet.
+    let store = f.service.store.clone();
+    let released = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (locked, acquired) = std::sync::mpsc::channel();
+    let holder = {
+        let released = released.clone();
+        std::thread::spawn(move || {
+            let guard = store.lock();
+            locked.send(()).expect("the test is waiting");
+            while !released.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            drop(guard);
+        })
+    };
+    acquired.recv().expect("the holder takes the store");
+    let release = Release(released.clone());
+    sink.send(HarnessEvent::RunSettled { aborted: false })
+        .unwrap();
+    // A window reading the turn the moment it hears the run settle would find
+    // no after snapshot and report a checkpoint that cannot be undone.
+    for _ in 0..20 {
+        settle().await;
+        assert!(
+            !heard_run_settled(&f),
+            "the window heard the run settle before the turn was recorded"
+        );
+    }
+    drop(release);
+    holder.join().expect("the holder lets go");
+    wait_for_event(&f, "the run settling", is_run_settled).await;
+
+    let turns = f.service.turns(&opened.key).await.unwrap();
+    assert_eq!(turns.len(), 1);
+    assert!(turns[0].worktrees[0].available);
 }

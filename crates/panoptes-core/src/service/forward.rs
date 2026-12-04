@@ -178,11 +178,28 @@ impl Forwarder {
                 _ => {}
             }
             let turn_event = turn_relevant(&event).then(|| event.clone());
+            // A run that has settled is recorded before its window hears of it:
+            // the transcript reads the lane's turns the moment it sees
+            // `RunSettled`, so the after snapshot and the outcome have to be
+            // there by then. The status the run settles to comes from the same
+            // rule the tracker folds below; it is read here because the fold
+            // that emits statuses stays in event order with the ones `answer`
+            // sends.
+            let recorded_before_forwarding = matches!(
+                event,
+                HarnessEvent::RunSettled { .. } | HarnessEvent::Exited { .. }
+            );
+            if recorded_before_forwarding && let Some(event) = &turn_event {
+                let settled = self.status.lock().unwrap().status_after(event, now_ms());
+                self.turns
+                    .handle_event(&self.key, self.generation, event, settled)
+                    .await;
+            }
             let turn_status;
             {
                 // Holding the tracker while emitting keeps statuses in
                 // order with the ones `answer` sends. Turn checkpoints run
-                // after the event is forwarded but before the next event.
+                // before the next event.
                 let mut tracker = self.status.lock().unwrap();
                 let changed = tracker.apply(&event, now_ms());
                 turn_status = tracker.status();
@@ -199,9 +216,9 @@ impl Forwarder {
                     });
                 }
             }
-            if let Some(event) = &turn_event {
+            if let Some(event) = turn_event.filter(|_| !recorded_before_forwarding) {
                 self.turns
-                    .handle_event(&self.key, self.generation, event, turn_status)
+                    .handle_event(&self.key, self.generation, &event, turn_status)
                     .await;
             }
         }
