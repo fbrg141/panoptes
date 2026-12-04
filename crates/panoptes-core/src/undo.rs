@@ -100,9 +100,11 @@ pub enum Applied {
 ///
 /// Every check runs before the first write. A plan that conflicts, whose
 /// worktree moved on, whose paths leave the worktree or cross a symlinked
-/// folder, that would write a path the worktree ignores, or that would change
-/// a nested repository is refused with nothing written. HEAD, the branch, the
-/// real index, the stash and the configuration are never touched.
+/// folder, that would write a path the worktree ignores, that would change a
+/// nested repository, or that would remove anything the plan's trees do not
+/// account for (an ignored file, a folder of the user's own, or a folder that
+/// holds nothing) is refused with nothing written. HEAD, the branch, the real
+/// index, the stash and the configuration are never touched.
 pub fn apply_plan(worktree: &Path, plan: &RevertPlan) -> anyhow::Result<Applied> {
     if !plan.is_clean() {
         bail!(
@@ -300,7 +302,8 @@ fn planned_writes(
         // may be inside it that the plan does not delete.
         if std::fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_dir()) {
             let mut leaves = Vec::new();
-            collect_leaves(&target, &change.path, &mut leaves)?;
+            let mut empty_folders = Vec::new();
+            collect_leaves(&target, &change.path, &mut leaves, &mut empty_folders)?;
             for leaf in leaves {
                 if !removal_set.contains(leaf.as_str()) {
                     bail!(
@@ -308,6 +311,15 @@ fn planned_writes(
                         change.path
                     );
                 }
+            }
+            // Git records no empty folder, so a folder holding only folders is
+            // the user's own. The removals cannot empty it, and writing over it
+            // would fail halfway through the plan.
+            if let Some(folder) = empty_folders.first() {
+                bail!(
+                    "Refusing to undo {}: it would remove the folder {folder}, which holds nothing the turn's trees recorded",
+                    change.path
+                );
             }
         }
         files.push(FileWrite {
@@ -368,20 +380,34 @@ fn checked_target(
     Ok(target)
 }
 
-/// Every file and symlink under `dir`, named the way the trees name it.
-fn collect_leaves(dir: &Path, prefix: &str, leaves: &mut Vec<String>) -> anyhow::Result<()> {
+/// Every file and symlink under `dir`, named the way the trees name it, and
+/// every folder under it that holds no file at all. Reports whether it found
+/// any file, so a caller can tell a folder that the plan's removals empty from
+/// one that was already empty.
+fn collect_leaves(
+    dir: &Path,
+    prefix: &str,
+    leaves: &mut Vec<String>,
+    empty_folders: &mut Vec<String>,
+) -> anyhow::Result<bool> {
     let entries = std::fs::read_dir(dir).with_context(|| format!("Could not read {prefix}"))?;
+    let mut holds_a_file = false;
     for entry in entries {
         let entry = entry.with_context(|| format!("Could not read {prefix}"))?;
         let name = entry.file_name();
         let path = format!("{prefix}/{}", name.to_string_lossy());
         if entry.file_type()?.is_dir() {
-            collect_leaves(&entry.path(), &path, leaves)?;
+            if collect_leaves(&entry.path(), &path, leaves, empty_folders)? {
+                holds_a_file = true;
+            } else {
+                empty_folders.push(path);
+            }
         } else {
             leaves.push(path);
+            holds_a_file = true;
         }
     }
-    Ok(())
+    Ok(holds_a_file)
 }
 
 /// The content of a blob, exactly as the tree recorded it.
@@ -1462,6 +1488,81 @@ mod tests {
             "a refused plan removed an ignored file"
         );
         assert!(fixture.path().join("d/a.txt").exists());
+    }
+
+    #[test]
+    fn undo_refuses_to_replace_a_folder_holding_an_empty_untracked_folder() {
+        let fixture = Fixture::new();
+        fixture.write("e", "a plain file\n");
+        fixture.commit("base");
+        let turn = fixture.turn(&|f| {
+            f.remove("e");
+            f.write("e/one.txt", "one\n");
+        });
+        // A folder the user made after the turn. No tree holds it, because Git
+        // records no empty folder, so the turn's trees cannot say it is gone.
+        std::fs::create_dir(fixture.path().join("e/empty")).expect("an empty folder");
+        let plan = plan_revert(fixture.path(), fixture.path(), std::slice::from_ref(&turn))
+            .expect("a plan");
+        assert_eq!(
+            plan.changes
+                .iter()
+                .map(|change| change.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["e", "e/one.txt"]
+        );
+
+        let error = apply_plan(fixture.path(), &plan).expect_err("the folder keeps its folder");
+
+        assert!(error.to_string().contains("e/empty"), "{error}");
+        assert!(
+            fixture.path().join("e/empty").is_dir(),
+            "a refused plan removed the user's folder"
+        );
+        assert_eq!(
+            std::fs::read_to_string(fixture.path().join("e/one.txt")).expect("the turn's file"),
+            "one\n",
+            "a refused plan removed the turn's file before it refused"
+        );
+    }
+
+    #[test]
+    fn undo_restores_a_file_a_folder_of_folders_replaced() {
+        let fixture = Fixture::new();
+        fixture.write("e", "a plain file\n");
+        fixture.commit("base");
+        let turn = fixture.turn(&|f| {
+            f.remove("e");
+            f.write("e/one/two.txt", "two\n");
+        });
+
+        let applied = undo(&fixture, &turn);
+
+        assert!(matches!(applied, Applied::Wrote { .. }), "{applied:?}");
+        assert_eq!(
+            std::fs::read_to_string(fixture.path().join("e")).expect("the file"),
+            "a plain file\n"
+        );
+        assert_eq!(fixture.status(), "");
+    }
+
+    #[test]
+    fn undo_leaves_an_empty_untracked_folder_beside_what_it_removes() {
+        let fixture = Fixture::new();
+        let turn = fixture.turn(&|f| f.write("docs/a.md", "a\n"));
+        // A folder of the user's own that holds nothing. Git records neither it
+        // nor the folder the turn made, so the undo can only leave both alone:
+        // the one it walks through is not empty.
+        std::fs::create_dir_all(fixture.path().join("docs/other")).expect("an empty folder");
+
+        let applied = undo(&fixture, &turn);
+
+        assert!(matches!(applied, Applied::Wrote { .. }), "{applied:?}");
+        assert!(!fixture.path().join("docs/a.md").exists());
+        assert!(
+            fixture.path().join("docs/other").is_dir(),
+            "the user's empty folder was removed"
+        );
     }
 
     #[test]
