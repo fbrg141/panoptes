@@ -261,9 +261,10 @@ under Panoptes' own identity and checked out into a disposable worktree at
 copied in from the checkout, because a test often needs the local `.env` the
 repository ignores. Discovery reads that tree and not the worktree, so the
 command answers the turn's own code. It runs through `sh` with the login shell
-`PATH`, at a lower priority and under a ten minute deadline that stops every
-process the command started. One check runs per repository at a time and two
-in all.
+`PATH`, at a priority ten points below a fresh process's (and never at a
+higher priority than Panoptes' own) and under a ten minute deadline that stops
+every process the command started. One check runs per repository at a time and
+two in all.
 
 The user's repository gains a temporary worktree with its own index; HEAD, the
 branch, the index, the stash and the configuration stay as they were, and the
