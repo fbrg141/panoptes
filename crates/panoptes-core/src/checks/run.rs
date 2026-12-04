@@ -30,13 +30,14 @@
 //! environment and adds nothing to it: an installed build has already merged
 //! the user's login shell `PATH` ([`crate::shell_path`]), so a check finds the
 //! same `pnpm`, `cargo` or `make` the agent does. A result keeps its last
-//! [`OUTPUT_LINES`] lines in memory for as long as the caller holds it, and no
+//! [`OUTPUT_LINES`] lines, each cut at [`OUTPUT_LINE_BYTES`], so a command that
+//! prints for an hour costs a page; the runner holds nothing else of it, and no
 //! output reaches the store or the event log.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -44,7 +45,8 @@ use anyhow::Context;
 
 use super::CheckKind;
 use super::discover::{self, CheckRequest, DiscoveredCheck, FileTree};
-use crate::git::output_within;
+use crate::git::OutputSink;
+use crate::git::capture_within;
 use crate::git::run;
 use crate::git::trees::synthetic_commit;
 use crate::lanes::copy_configured_files;
@@ -57,6 +59,12 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 /// How many lines of a command's output a result keeps. The claim row expands
 /// these; nothing more is kept, and no output reaches the store or the log.
 pub const OUTPUT_LINES: usize = 200;
+
+/// How much of one line a result keeps. A command can print a single line of
+/// any length (a minified bundle, one long record), so a line is cut here: a
+/// result costs [`OUTPUT_LINES`] lines whether the command printed a page or a
+/// gigabyte, and the runner holds no more of the output than that.
+const OUTPUT_LINE_BYTES: usize = 4096;
 
 /// The priority a check runs at. A positive value is a lower priority, so a
 /// check never competes with the agent or the window, and every process the
@@ -115,8 +123,9 @@ pub struct CheckResult {
     pub check: Option<DiscoveredCheck>,
     /// What the check found.
     pub outcome: CheckOutcome,
-    /// The command's last lines, at most [`OUTPUT_LINES`]. Held in memory for
-    /// the caller and never written anywhere else.
+    /// The command's last lines, at most [`OUTPUT_LINES`] and each at most
+    /// [`OUTPUT_LINE_BYTES`]. Held in memory for the caller and never written
+    /// anywhere else.
     pub output: Vec<String>,
 }
 
@@ -249,7 +258,7 @@ impl CheckRunner {
     }
 
     /// Runs the discovered command where discovery said it runs, and reads the
-    /// answer out of its exit status.
+    /// answer out of its exit status and the tail the sinks kept.
     fn execute(&self, tree: &Path, check: &DiscoveredCheck) -> (CheckOutcome, Vec<String>) {
         let mut command = Command::new("sh");
         command
@@ -257,17 +266,25 @@ impl CheckRunner {
             .arg(&check.command)
             .current_dir(tree.join(&check.directory));
         lower_priority(&mut command);
-        match output_within(&mut command, self.timeout) {
-            Ok(Some(output)) => {
-                let text = output_text(&output);
-                let outcome = if output.status.success() {
+        match capture_within(
+            &mut command,
+            self.timeout,
+            OutputTail::new(),
+            OutputTail::new(),
+        ) {
+            Ok(Some(captured)) => {
+                let code = captured.status.code();
+                let outcome = if captured.status.success() {
                     CheckOutcome::Held
-                } else if dependencies_missing(output.status.code(), &text) {
+                } else if captured.stdout.missing_dependency(code)
+                    || captured.stderr.missing_dependency(code)
+                {
                     CheckOutcome::Unavailable(Unavailable::DependenciesMissing)
                 } else {
                     CheckOutcome::False
                 };
-                (outcome, last_lines(&text, OUTPUT_LINES))
+                let output = kept_lines(captured.stdout.into_lines(), captured.stderr.into_lines());
+                (outcome, output)
             }
             // The deadline cut the command off, so its output ends wherever the
             // kill landed and is not an answer about the tree.
@@ -530,25 +547,119 @@ fn lower_priority(command: &mut Command) {
     }
 }
 
-/// Everything the command wrote, in the order a reader would see it: its
-/// standard output, then the errors it reported.
-fn output_text(output: &Output) -> String {
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&String::from_utf8_lossy(&output.stderr));
-    text
+/// What one stream of a running check keeps while the runner drains it: the
+/// last [`OUTPUT_LINES`] lines for the claim row, and whether the stream said
+/// something the check needs is missing, which is a fact about the whole run
+/// and not only about its tail. Both are bounded, so a check that prints for
+/// ten minutes costs the same as one that prints a page.
+struct OutputTail {
+    /// The complete lines kept, oldest first.
+    lines: VecDeque<String>,
+    /// The line being read, cut at [`OUTPUT_LINE_BYTES`].
+    line: Vec<u8>,
+    /// The end of what was scanned for a missing-dependency phrase, so a phrase
+    /// split across two reads is still found.
+    carried: Vec<u8>,
+    /// Whether one of the [`MISSING_DEPENDENCIES`] phrases has been read.
+    missing_dependency: bool,
+    /// Whether a line said what make says for a program it cannot find.
+    make_missing: bool,
 }
 
-/// The last `max` lines of `text`, in order.
-fn last_lines(text: &str, max: usize) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(max);
-    lines[start..]
-        .iter()
-        .map(|line| (*line).to_string())
-        .collect()
+impl OutputTail {
+    fn new() -> Self {
+        Self {
+            lines: VecDeque::new(),
+            line: Vec::new(),
+            carried: Vec::new(),
+            missing_dependency: false,
+            make_missing: false,
+        }
+    }
+
+    /// The lines kept, oldest first. A line the command left unfinished counts
+    /// as one, as it does in a file that does not end in a newline.
+    fn into_lines(mut self) -> Vec<String> {
+        if !self.line.is_empty() {
+            self.end_line();
+        }
+        self.lines.into()
+    }
+
+    /// Whether this stream says the command never reached the repository's own
+    /// work because a program or package it needs is not installed.
+    fn missing_dependency(&self, code: Option<i32>) -> bool {
+        code == Some(127) || self.missing_dependency || self.make_missing
+    }
+
+    /// Keeps the line being read, blank or not, and starts the next one.
+    fn end_line(&mut self) {
+        let line = String::from_utf8_lossy(&self.line).into_owned();
+        self.line.clear();
+        // GNU make execs a simple recipe itself, so a program it cannot find is
+        // reported on make's own line rather than by a shell. Only that line
+        // counts: a compiler printing the same words reports a build failure the
+        // turn caused.
+        if !self.make_missing {
+            let lowered = line.to_ascii_lowercase();
+            let lowered = lowered.trim_end();
+            self.make_missing =
+                lowered.starts_with("make: ") && lowered.ends_with(": no such file or directory");
+        }
+        if self.lines.len() == OUTPUT_LINES {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
+
+    /// Scans `bytes` for the phrases in [`MISSING_DEPENDENCIES`], lowercased as
+    /// the whole text was before, and carries the end of this read so a phrase
+    /// split across two reads is still found.
+    fn watch_dependency(&mut self, bytes: &[u8]) {
+        if self.missing_dependency {
+            return;
+        }
+        let mut scanned = std::mem::take(&mut self.carried);
+        scanned.extend(bytes.iter().map(u8::to_ascii_lowercase));
+        self.missing_dependency = MISSING_DEPENDENCIES
+            .iter()
+            .any(|marker| contains(&scanned, marker.as_bytes()));
+        let carried = LONGEST_MARKER.saturating_sub(1).min(scanned.len());
+        scanned.drain(..scanned.len() - carried);
+        self.carried = scanned;
+    }
+}
+
+impl OutputSink for OutputTail {
+    fn write(&mut self, bytes: &[u8]) {
+        self.watch_dependency(bytes);
+        for byte in bytes {
+            match byte {
+                b'\n' => self.end_line(),
+                _ if self.line.len() < OUTPUT_LINE_BYTES => self.line.push(*byte),
+                // The rest of a line this long is not kept: a result holds a
+                // page whatever the command printed.
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The last [`OUTPUT_LINES`] lines the command wrote, in the order a reader
+/// would see them: its standard output, then the errors it reported.
+fn kept_lines(stdout: Vec<String>, stderr: Vec<String>) -> Vec<String> {
+    let mut lines = stdout;
+    lines.extend(stderr);
+    let start = lines.len().saturating_sub(OUTPUT_LINES);
+    lines.drain(..start);
+    lines
+}
+
+/// Whether `haystack` holds `needle` as a run of bytes.
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
 }
 
 /// The output shapes that mean the command never reached the repository's own
@@ -568,27 +679,19 @@ const MISSING_DEPENDENCIES: [&str; 7] = [
     "could not determine executable to run",
 ];
 
-/// Whether a failed command failed because something it needs is missing.
-fn dependencies_missing(code: Option<i32>, text: &str) -> bool {
-    if code == Some(127) {
-        return true;
+/// The longest phrase in [`MISSING_DEPENDENCIES`]: how much of a read's end a
+/// scan has to carry to find a phrase split across two reads.
+const LONGEST_MARKER: usize = {
+    let mut longest = 0;
+    let mut index = 0;
+    while index < MISSING_DEPENDENCIES.len() {
+        if MISSING_DEPENDENCIES[index].len() > longest {
+            longest = MISSING_DEPENDENCIES[index].len();
+        }
+        index += 1;
     }
-    let text = text.to_ascii_lowercase();
-    if MISSING_DEPENDENCIES
-        .iter()
-        .any(|marker| text.contains(marker))
-    {
-        return true;
-    }
-    // GNU make execs a simple recipe itself, so a program it cannot find is
-    // reported on make's own line rather than by a shell. Only that line
-    // counts: a compiler printing the same words reports a build failure the
-    // turn caused.
-    text.lines().any(|line| {
-        let line = line.trim_end();
-        line.starts_with("make: ") && line.ends_with(": no such file or directory")
-    })
-}
+    longest
+};
 
 /// Removes every check tree an earlier run left behind, for the app to call on
 /// startup.
@@ -644,7 +747,6 @@ pub struct Sweep {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::process::Output;
 
     use proptest::prelude::*;
 
@@ -686,6 +788,19 @@ mod tests {
                 ("slow", "test:\n\t@sleep 30\n".to_string()),
                 ("missing-deps", "test:\n\t@vitest run\n".to_string()),
                 ("prints-path", "test:\n\t@pwd\n".to_string()),
+                (
+                    "both-streams",
+                    "test:\n\t@echo out; echo err >&2\n".to_string(),
+                ),
+                (
+                    "long-line",
+                    "test:\n\t@printf 'x%.0s' $$(seq 1 20000); echo\n".to_string(),
+                ),
+                (
+                    "floods",
+                    "test:\n\t@i=1; while [ $$i -le 20000 ]; do echo \"line $$i of a long run\"; i=$$((i+1)); done\n"
+                        .to_string(),
+                ),
                 ("priority", "test:\n\t@ps -o nice= -p $$$$\n".to_string()),
                 (
                     "copy-files",
@@ -824,10 +939,10 @@ mod tests {
         if lower {
             lower_priority(&mut command);
         }
-        let output = output_within(&mut command, TIMEOUT)
+        let captured = capture_within(&mut command, TIMEOUT, Vec::new(), Vec::new())
             .expect("the command started")
             .expect("the command finished");
-        String::from_utf8_lossy(&output.stdout)
+        String::from_utf8_lossy(&captured.stdout)
             .lines()
             .find_map(|line| line.trim().parse().ok())
             .expect("the command reported its priority")
@@ -977,6 +1092,14 @@ mod tests {
             Unavailable::DependenciesMissing.reason(),
             "dependencies not installed"
         );
+    }
+
+    /// Whether a failed command's output says something it needs is missing,
+    /// read through the same tail a check keeps.
+    fn dependencies_missing(code: Option<i32>, text: &str) -> bool {
+        let mut stream = OutputTail::new();
+        stream.write(text.as_bytes());
+        stream.missing_dependency(code)
     }
 
     #[test]
@@ -1178,12 +1301,65 @@ mod tests {
     }
 
     #[test]
-    fn output_text_puts_what_the_command_wrote_before_what_it_reported() {
-        let output: Output = Command::new("sh")
-            .args(["-c", "printf 'out'; printf 'err' >&2"])
-            .output()
-            .expect("sh started");
-        assert_eq!(output_text(&output), "out\nerr");
+    fn a_results_lines_are_what_the_command_wrote_before_what_it_reported() {
+        assert_eq!(
+            kept_lines(vec!["out".into()], vec!["err".into()]),
+            ["out", "err"]
+        );
+
+        let f = Fixture::new();
+        let result = check(&runner(&f), &f.project, f.tree("both-streams"))
+            .expect("the Makefile answers the claim");
+        assert_eq!(result.outcome, CheckOutcome::Held);
+        assert_eq!(result.output, ["out", "err"]);
+    }
+
+    #[test]
+    fn a_result_keeps_a_bounded_part_of_a_line_too_long_to_keep() {
+        let f = Fixture::new();
+        let result = check(&runner(&f), &f.project, f.tree("long-line"))
+            .expect("the Makefile answers the claim");
+        assert_eq!(result.outcome, CheckOutcome::Held);
+        assert_eq!(result.output.len(), 1, "{:?}", result.output);
+        assert_eq!(result.output[0].len(), OUTPUT_LINE_BYTES);
+    }
+
+    #[test]
+    fn the_output_a_stream_keeps_stays_bounded_while_it_arrives() {
+        // A check that prints for an hour must cost what one that prints a page
+        // costs, so the tail is cut as it arrives and not after the whole output
+        // has been held.
+        let mut stream = OutputTail::new();
+        let line = "x".repeat(1024);
+        let bound = OUTPUT_LINES * (OUTPUT_LINE_BYTES + 1);
+        for _ in 0..4096 {
+            stream.write(format!("{line}\n").as_bytes());
+            let held = stream
+                .lines
+                .iter()
+                .map(|line| line.len() + 1)
+                .sum::<usize>()
+                + stream.line.len()
+                + stream.carried.len();
+            assert!(held <= bound, "one stream held {held} bytes");
+            assert!(stream.lines.len() <= OUTPUT_LINES);
+        }
+        let lines = stream.into_lines();
+        assert_eq!(lines.len(), OUTPUT_LINES);
+        assert_eq!(lines.last().map(String::as_str), Some(line.as_str()));
+    }
+
+    #[test]
+    fn a_check_that_prints_more_than_a_page_still_finishes_and_keeps_its_tail() {
+        let f = Fixture::new();
+        let result = check(&runner(&f), &f.project, f.tree("floods"))
+            .expect("the Makefile answers the claim");
+        assert_eq!(result.outcome, CheckOutcome::Held);
+        assert_eq!(result.output.len(), OUTPUT_LINES);
+        assert_eq!(
+            result.output.last().map(String::as_str),
+            Some("line 20000 of a long run")
+        );
     }
 
     #[test]
