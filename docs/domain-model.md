@@ -360,6 +360,34 @@ the same. An offer that cannot run cleanly shows "Can't undo cleanly" in place
 of [Remove] and writes nothing: a turn is undone in every worktree of its lane
 or in none, so there is no partial apply to fall back on.
 
+Once the turn is out, the dock reports it together with the two answers a
+removal has:
+
+```text
+Turn 4 removed · ⌘Z restore · Tell the agent
+```
+
+⌘Z puts the turn back, by the same record [Restore] takes. It restores the
+newest undo of the session that is still applied, read from `turn_undos` with
+the lane's turns, so a window that reloaded targets the record the window that
+made the undo would. Once that undo is back there is nothing to take back: the
+key never walks down to an older undo. ⌘Z is the app's only while the composer
+holds no draft, because a field with text in it keeps ⌘Z for its own edit
+history.
+
+"Tell the agent" writes a short note of what the removal wrote back into the
+composer, with the caret in it for the user to edit:
+
+```text
+I removed turn 4's changes to web/src/login.tsx.
+```
+
+Each path carries its repository, three paths are named and the rest counted.
+Nothing is sent: the agent hears about the removal only when the user sends
+that message. The dock of a finished removal stays until the next prompt is
+actually sent, which is the message the removal was made for; Escape does not
+close it, and a prompt that never reached the agent leaves it in place.
+
 An undone turn renders dimmed with "undone" in its footer and a [Restore]
 beside it, which puts back what the record removed and keeps everything written
 since. The state is read from `turn_undos` with the lane's turns, so a window

@@ -250,6 +250,13 @@ state.
   and is shown as the paths instead of a button. The undone state is read from
   the record, so it survives a reload rather than living only in the window
   that made it.
+- A removal is answered where it is reported: ⌘Z takes back the newest undo the
+  lane still has in place, and a note puts what it wrote in the composer for
+  the user to edit and send. The key is the app's only while the composer
+  holds no draft, since a field with text in it keeps ⌘Z for its own history;
+  nothing is sent on the user's behalf, and the dock waits for the next prompt
+  actually sent rather than closing on its own, because that message is the
+  one the removal was made for.
 - Snapshot failures are recorded and do not block the user's prompt.
 
 Jujutsu was rejected because its workspace, operation and bookmark models would
