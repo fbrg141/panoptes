@@ -6,9 +6,9 @@
 /// an in-memory three-way merge, and the paths two trees differ by.
 pub(crate) mod trees;
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
@@ -83,8 +83,13 @@ pub(crate) fn output_with_timeout(
     timeout: Duration,
 ) -> anyhow::Result<Output> {
     let program = command.get_program().to_string_lossy().into_owned();
-    match within(command, input, timeout)? {
-        Some(output) => Ok(output),
+    let captured = within(command, input, timeout, Vec::new(), Vec::new())?;
+    match captured {
+        Some(captured) => Ok(Output {
+            status: captured.status,
+            stdout: captured.stdout,
+            stderr: captured.stderr,
+        }),
         None => bail!(
             "{program} did not finish within {} seconds",
             timeout.as_secs()
@@ -92,24 +97,59 @@ pub(crate) fn output_with_timeout(
     }
 }
 
-/// Runs a command within `timeout`, with no input, and reports the deadline as
-/// a value: `Ok(None)` means it was stopped, so the caller says what a timeout
-/// means for it. Git calls treat it as a failure; a check reads it as an answer
-/// that is unavailable rather than false.
-pub(crate) fn output_within(
+/// Runs a command within `timeout`, handing each stream to its own sink while it
+/// runs, and reports the deadline as a value: `Ok(None)` means it was stopped,
+/// so the caller says what a timeout means for it. Git calls treat it as a
+/// failure; a check reads it as an answer that is unavailable rather than false.
+/// A caller whose answer is the last of a long output keeps only that much of
+/// it, and a caller that needs all of it hands a `Vec<u8>`.
+pub(crate) fn capture_within<O: OutputSink, E: OutputSink>(
     command: &mut Command,
     timeout: Duration,
-) -> anyhow::Result<Option<Output>> {
-    within(command, None, timeout)
+    stdout: O,
+    stderr: E,
+) -> anyhow::Result<Option<Captured<O, E>>> {
+    within(command, None, timeout, stdout, stderr)
 }
 
-/// The shared runner: drains both pipes while the command runs, and kills the
-/// whole child group at the deadline so no helper keeps a pipe open.
-fn within(
+/// Where one of a command's two streams goes while the runner drains it.
+///
+/// The runner reads both pipes to their end whatever the sink keeps, because a
+/// command whose reader stops blocks as soon as the pipe fills. A sink that
+/// keeps only part of what it is given therefore costs the command nothing, and
+/// a command that prints for an hour costs the same as one that prints a page.
+pub(crate) trait OutputSink: Send + 'static {
+    /// Takes the bytes just read, in the order the command wrote them.
+    fn write(&mut self, bytes: &[u8]);
+}
+
+impl OutputSink for Vec<u8> {
+    /// A command whose answer is its output keeps all of it.
+    fn write(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+}
+
+/// What a command did, with the two sinks that drank its output while it ran.
+pub(crate) struct Captured<O: OutputSink, E: OutputSink> {
+    /// How the command ended.
+    pub status: ExitStatus,
+    /// What the sink kept of standard output.
+    pub stdout: O,
+    /// What the sink kept of standard error.
+    pub stderr: E,
+}
+
+/// The shared runner: drains both pipes into their sinks while the command
+/// runs, and kills the whole child group at the deadline so no helper keeps a
+/// pipe open.
+fn within<O: OutputSink, E: OutputSink>(
     command: &mut Command,
     input: Option<&[u8]>,
     timeout: Duration,
-) -> anyhow::Result<Option<Output>> {
+    mut stdout_sink: O,
+    mut stderr_sink: E,
+) -> anyhow::Result<Option<Captured<O, E>>> {
     let program = command.get_program().to_string_lossy().into_owned();
     #[cfg(unix)]
     {
@@ -133,15 +173,11 @@ fn within(
         // Closing stdin tells batch commands that the request is complete.
     });
     let mut stdout = child.stdout.take().context("child stdout")?;
-    let out = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
-    });
+    let out =
+        std::thread::spawn(move || drain(&mut stdout, &mut stdout_sink).map(|()| stdout_sink));
     let mut stderr = child.stderr.take().context("child stderr")?;
-    let err = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stderr.read_to_end(&mut bytes).map(|_| bytes)
-    });
+    let err =
+        std::thread::spawn(move || drain(&mut stderr, &mut stderr_sink).map(|()| stderr_sink));
 
     let started = Instant::now();
     let status = loop {
@@ -168,11 +204,25 @@ fn within(
     let stderr = err
         .join()
         .map_err(|_| anyhow::anyhow!("{program} error reader failed"))??;
-    Ok(Some(Output {
+    Ok(Some(Captured {
         status,
         stdout,
         stderr,
     }))
+}
+
+/// Reads `reader` to its end, handing what arrives to `sink`. A pipe whose
+/// reader stops early stops the command that fills it, so this never stops.
+fn drain<R: Read, O: OutputSink>(reader: &mut R, sink: &mut O) -> std::io::Result<()> {
+    let mut buffer = [0u8; 8192];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(read) => sink.write(&buffer[..read]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 fn stop_group(child: &mut std::process::Child) {

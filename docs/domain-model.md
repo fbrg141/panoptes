@@ -275,9 +275,11 @@ tree behind, so the app sweeps the checks folder as it starts, while the
 A result is held, false or unavailable. Unavailable covers the deadline, a
 program or package that is not installed and a tree that could not be
 materialised: Panoptes installs no dependencies, so a missing toolchain is
-missing evidence and never a false claim. The command's last 200 output lines
-are kept in memory for the claim row; no output reaches the store or the event
-log.
+missing evidence and never a false claim. The command's last 200 output lines,
+each cut at 4 KiB, are kept in memory for the claim row, and the whole run is
+watched for the phrases that mean a dependency is missing; a command that
+prints for an hour therefore holds no more than that page, and no output
+reaches the store or the event log.
 
 ### Undo records
 
