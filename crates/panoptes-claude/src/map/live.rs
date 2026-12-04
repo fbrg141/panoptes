@@ -15,7 +15,7 @@ use super::tools::{set_result, tool_call};
 /// harness's own marker for the abort, which the neutral model already says
 /// with `Message::stopped` and `RunSettled { aborted: true }`, so the marker
 /// is not a message of its own.
-pub const INTERRUPT_MARKER: &str = "[Request interrupted by user]";
+pub(crate) const INTERRUPT_MARKER: &str = "[Request interrupted by user]";
 
 /// What kind of block a streaming index holds, so the per-block `assistant`
 /// record can find the block it finishes.
