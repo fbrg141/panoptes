@@ -186,7 +186,7 @@ impl Workspace {
                     let kind = JumpKind::PaneSession(pane_id.clone());
                     cx.new(|cx| Jump::new(kind, store, ui, window, cx)).into()
                 }
-                Overlay::Shortcuts => cx.new(|cx| Shortcuts::new(ui, window, cx)).into(),
+                Overlay::Shortcuts => cx.new(|cx| Shortcuts::new(store, ui, window, cx)).into(),
                 Overlay::Settings => cx.new(|cx| Settings::new(store, ui, window, cx)).into(),
                 Overlay::Labs => cx.new(|cx| Settings::labs(store, ui, window, cx)).into(),
             };
