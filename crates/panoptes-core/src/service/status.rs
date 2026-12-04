@@ -5,7 +5,7 @@ use panoptes_harness::{HarnessEvent, Role, SessionStatus};
 
 /// Works out a session's status from its events. Waiting wins over
 /// Running, so a session that needs the user always says so.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct StatusTracker {
     status: SessionStatus,
     running: bool,
@@ -88,6 +88,15 @@ impl StatusTracker {
             _ => {}
         }
         self.update(now)
+    }
+
+    /// The status [`apply`] would give `event`, without folding it: a run's
+    /// checkpoint is written before the window is told the run settled, and it
+    /// decides failure from the same rule the status the window sees uses.
+    pub(super) fn status_after(&self, event: &HarnessEvent, now: i64) -> SessionStatus {
+        let mut folded = self.clone();
+        folded.apply(event, now);
+        folded.status()
     }
 
     /// What the approval `question_id` lets the agent go ahead with, if it
