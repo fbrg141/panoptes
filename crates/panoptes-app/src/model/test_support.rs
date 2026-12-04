@@ -1,5 +1,5 @@
-//! Proptest strategies for harness events, messages and the session
-//! listings the sidebar reads. Dev-dependencies are
+//! Proptest strategies for harness events, messages, the session listings the
+//! sidebar reads and the app's own event-log lines. Dev-dependencies are
 //! visible only to a crate's own tests, so each test crate keeps the
 //! generator families it consumes: the file-tree strategies core tests use
 //! live in `panoptes-core/src/test_support.rs`.
@@ -344,6 +344,79 @@ pub fn arb_event() -> BoxedStrategy<HarnessEvent> {
 /// in microseconds and shrinking stays quick.
 pub fn arb_events(max: usize) -> impl Strategy<Value = Vec<HarnessEvent>> {
     prop::collection::vec(arb_event(), 0..max)
+}
+
+/// The event names the log actually carries, the four the Revamp section
+/// counts, and names no code writes, so a fold is never tested only on what
+/// it happens to know.
+fn arb_log_event_name() -> impl Strategy<Value = String> {
+    prop_oneof![
+        4 => prop::sample::select(vec![
+            "sessionStarted".to_string(),
+            "runStarted".to_string(),
+            "turnUndone".to_string(),
+            "undoRestored".to_string(),
+            "undoConflicted".to_string(),
+        ]),
+        3 => prop::sample::select(vec![
+            "modelCall".to_string(),
+            "toolCall".to_string(),
+            "status".to_string(),
+            "asked".to_string(),
+            "laneCreated".to_string(),
+        ]),
+        1 => "[a-zA-Z]{0,10}",
+    ]
+}
+
+/// An `at` the writer always sets, and the shapes a damaged line can hold
+/// instead: absent, text, or a fraction.
+fn arb_log_timestamp() -> impl Strategy<Value = Option<serde_json::Value>> {
+    prop_oneof![
+        6 => (-2_000_000_000_000i64..2_000_000_000_000i64)
+            .prop_map(|at| Some(serde_json::Value::from(at))),
+        1 => Just(Some(serde_json::Value::String("yesterday".into()))),
+        1 => Just(Some(serde_json::json!(1.5))),
+        1 => Just(None),
+    ]
+}
+
+/// One line of the app's event log as `eventlog::read` hands it over: an
+/// event name, a timestamp, and the fields the log also records around them.
+pub fn arb_log_line() -> impl Strategy<Value = serde_json::Value> {
+    (
+        arb_log_event_name(),
+        arb_log_timestamp(),
+        small_text(),
+        prop::collection::vec("[a-z/]{0,8}", 0..3),
+        any::<bool>(),
+    )
+        .prop_map(|(event, at, key, paths, carries_fields)| {
+            let mut line = serde_json::Map::new();
+            if let Some(at) = at {
+                line.insert("at".into(), at);
+            }
+            line.insert("event".into(), serde_json::Value::String(event));
+            if carries_fields {
+                line.insert("key".into(), serde_json::Value::String(key));
+                line.insert(
+                    "editedPaths".into(),
+                    serde_json::Value::Array(
+                        paths.into_iter().map(serde_json::Value::String).collect(),
+                    ),
+                );
+                line.insert(
+                    "message".into(),
+                    serde_json::Value::String("a claimed fact".into()),
+                );
+            }
+            serde_json::Value::Object(line)
+        })
+}
+
+/// A bounded log, in the order `eventlog::read` returns it.
+pub fn arb_log_events(max: usize) -> impl Strategy<Value = Vec<serde_json::Value>> {
+    prop::collection::vec(arb_log_line(), 0..max)
 }
 
 /// The authoritative completed form of a streamed message.

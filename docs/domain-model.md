@@ -309,6 +309,28 @@ A restore merges the work done since the undo back into the pre-tree, so the
 result tree is what distinguishes the two. A record that has been restored is
 not restored again.
 
+## Diagnostics
+
+The Diagnostics pane reads only Panoptes' own event log, and two folds read it
+in different ways. The session tree folds each line into the session it names,
+for usage, tool calls, forks and the files a turn changed, and follows the
+pane's project and lane pickers. The Revamp section is a second, log-only fold:
+it counts per week how many sessions started, how many runs (turns) began, how
+many turns were undone, how many undos were restored and how many were refused
+as conflicted.
+
+That fold reads a line's event name and `at` timestamp and nothing else, so no
+prompt, reply, path or error text can reach a count, and its totals are global:
+the pickers change the session listing, never the weekly columns. Weeks are UTC
+and start on Monday at 00:00, because the log is written in UTC days; a row is
+labelled by the date of that Monday. A line without an integer timestamp cannot
+be placed in a week and is left out, and every week the log holds a line in is
+shown, with zeroes when nothing of the kind happened. The log keeps 30 days, so
+the table covers at most five weeks.
+
+A measure exists only once its event does. Agent rewinds and claim checks join
+the table when they log their own events, and neither is counted today.
+
 ## Lifecycles
 
 ### Lane

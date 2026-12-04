@@ -7,13 +7,15 @@ use chrono::{Local, TimeZone as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use panoptes_core::eventlog::KEEP_DAYS;
 use panoptes_harness::SessionStatus;
 use serde_json::Value;
 
 use crate::ds::{self, Button, Tab, Type as _, icon};
 use crate::model::diagnostics::{
-    Diagnostics, DiagnosticsFilter, FileChange, SessionDiagnostics, ToolSummary, analyze,
-    diagnostic_event_indices, event_summary, lane_filter_groups, project_filter_groups,
+    Diagnostics, DiagnosticsFilter, FileChange, RevampCounts, RevampMeasure, RevampWeeks,
+    SessionDiagnostics, ToolSummary, analyze, diagnostic_event_indices, event_summary,
+    lane_filter_groups, project_filter_groups, revamp_weekly,
 };
 use crate::model::format::{format_tokens, relative_time};
 use crate::model::usage::format_cost;
@@ -25,11 +27,12 @@ use crate::zoom::px;
 
 const REFRESH: Duration = Duration::from_secs(2);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DetailTab {
     Activity,
     Tools,
     Changes,
+    Revamp,
     Raw,
 }
 
@@ -39,6 +42,7 @@ impl DetailTab {
             Self::Activity => "activity",
             Self::Tools => "tools",
             Self::Changes => "changes",
+            Self::Revamp => "revamp",
             Self::Raw => "raw",
         }
     }
@@ -47,6 +51,7 @@ impl DetailTab {
         match id {
             "tools" => Self::Tools,
             "changes" => Self::Changes,
+            "revamp" => Self::Revamp,
             "raw" => Self::Raw,
             _ => Self::Activity,
         }
@@ -75,6 +80,12 @@ fn detail_tabs(selected: Option<&SessionDiagnostics>) -> Vec<Tab> {
             count: selected.map(|s| s.changes.len()),
         },
         Tab {
+            id: "revamp",
+            label: "Revamp".into(),
+            icon: Some("rotate-ccw"),
+            count: None,
+        },
+        Tab {
             id: "raw",
             label: "Raw JSON".into(),
             icon: Some("file"),
@@ -97,6 +108,7 @@ pub struct DiagnosticsPane {
     lane_picker: Entity<PickerState>,
     events: Vec<Value>,
     analysis: Diagnostics,
+    revamp: RevampWeeks,
     analysis_dirty: bool,
     errors: Vec<String>,
     selected_key: Option<String>,
@@ -350,6 +362,7 @@ impl DiagnosticsPane {
             lane_picker,
             events: Vec::new(),
             analysis: Diagnostics::default(),
+            revamp: RevampWeeks::default(),
             analysis_dirty: true,
             errors: Vec::new(),
             selected_key: None,
@@ -405,6 +418,9 @@ impl DiagnosticsPane {
         }
         let state = &self.store.read(cx).state;
         self.analysis = analyze(&state.sessions, &state.projects, &state.lanes, &self.events);
+        // The Revamp counts read the whole log, never the pane's scope: the G1
+        // review needs global numbers whatever the pickers show.
+        self.revamp = revamp_weekly(&self.events);
         self.analysis_dirty = false;
     }
 
@@ -1149,6 +1165,114 @@ impl DiagnosticsPane {
             }
         }
     }
+
+    /// One week of the Revamp table: its first day, then one column per
+    /// measure. The totals row reuses it so the columns always line up.
+    fn revamp_row(label: String, counts: RevampCounts, total: bool, p: &Palette) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .px(px(12.))
+            .py(px(9.))
+            .border_b_1()
+            .border_color(p.line)
+            .when(total, |row| row.bg(p.surface_sunken))
+            .child(
+                div()
+                    .w(px(96.))
+                    .flex_none()
+                    .t_code_sm()
+                    .text_color(if total { p.ink } else { p.ink_muted })
+                    .child(label),
+            )
+            .children(RevampMeasure::ALL.map(|measure| {
+                let count = counts.get(measure);
+                div()
+                    .flex_1()
+                    .min_w(px(72.))
+                    .t_code_strong()
+                    .text_color(if count > 0 { p.ink } else { p.ink_faint })
+                    .child(count.to_string())
+            }))
+    }
+
+    /// The evidence the G1 review reads: what the revamp's steps did per UTC
+    /// week, counted from the log's event names and timestamps alone. The
+    /// rows and their totals are the model's, so nothing is folded here.
+    fn revamp(&self, p: &Palette) -> Div {
+        let mut rows = div()
+            .id("diagnostic-revamp")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .border_1()
+            .border_color(p.line)
+            .rounded(px(ds::RADIUS_MD))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .bg(p.surface_sunken)
+                    .child(
+                        div()
+                            .w(px(96.))
+                            .flex_none()
+                            .t_caption()
+                            .text_color(p.ink_muted)
+                            .child("WEEK (UTC)"),
+                    )
+                    .children(RevampMeasure::ALL.map(|measure| {
+                        div()
+                            .flex_1()
+                            .min_w(px(72.))
+                            .t_caption()
+                            .text_color(p.ink_muted)
+                            .child(measure.label())
+                    })),
+            );
+        if self.revamp.is_empty() {
+            rows = rows.child(div().p(px(20.)).t_body().text_color(p.ink_muted).child(
+                "No events recorded yet. Counts appear as sessions run and turns are undone.",
+            ));
+        }
+        for week in &self.revamp.weeks {
+            rows = rows.child(Self::revamp_row(week.start_label(), week.counts, false, p));
+        }
+        if !self.revamp.is_empty() {
+            rows = rows.child(Self::revamp_row(
+                "All retained".into(),
+                self.revamp.total,
+                true,
+                p,
+            ));
+        }
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().t_caption().text_color(p.ink_muted).child(
+                        "Event names and timestamps only · global, whatever the pickers show",
+                    ))
+                    .child(div().t_small().text_color(p.ink_muted).child(format!(
+                        "The log keeps {KEEP_DAYS} days, so the table covers at most {} weeks",
+                        KEEP_DAYS / 7 + 1
+                    ))),
+            )
+            .child(rows)
+    }
+
     fn filters(&self, p: &Palette, cx: &App) -> Div {
         let state = &self.store.read(cx).state;
         let project = self.filter.project_id.and_then(|id| {
@@ -1245,6 +1369,7 @@ impl Render for DiagnosticsPane {
             DetailTab::Activity => self.activity(&visible, &p, cx).into_any_element(),
             DetailTab::Tools => self.tools(selected, &query, &p, cx).into_any_element(),
             DetailTab::Changes => self.changes(selected, &query, &p, cx).into_any_element(),
+            DetailTab::Revamp => self.revamp(&p).into_any_element(),
             DetailTab::Raw => self.raw_panel(selected_event, &p).into_any_element(),
         };
         let refresh_this = this.clone();
@@ -1407,6 +1532,25 @@ mod tests {
             archived: false,
             open: false,
         }
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_revamp_section_is_a_detail_tab_of_its_own() {
+        let tabs = detail_tabs(None);
+        let revamp = tabs
+            .iter()
+            .find(|tab| tab.label.as_ref() == "Revamp")
+            .expect("the Revamp tab exists");
+        assert_eq!(DetailTab::from_id(revamp.id), DetailTab::Revamp);
+        // Every tab survives the round trip the click handler makes.
+        for tab in &tabs {
+            assert_eq!(DetailTab::from_id(tab.id).id(), tab.id);
+        }
+        assert_eq!(DetailTab::from_id("no-such-tab"), DetailTab::Activity);
+        assert_eq!(
+            tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+            ["activity", "tools", "changes", "revamp", "raw"]
+        );
     }
 
     #[::core::prelude::v1::test]
