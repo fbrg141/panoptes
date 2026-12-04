@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use panoptes_harness::{EventSink, HarnessEvent, PromptMode, PromptOutcome};
+use panoptes_harness::{EventSink, HarnessEvent, PromptMode, PromptOutcome, SessionStatus};
 
 use super::fake::*;
 use crate::features::Feature;
@@ -49,14 +49,29 @@ async fn run_turn(
     write();
     sink.send(HarnessEvent::RunSettled { aborted: false })
         .unwrap();
+    wait_until_settled(f, lane_id, turn).await;
+}
+
+/// Waits until a turn is recorded and the lane's run no longer reads as
+/// Running or Waiting.
+///
+/// The forwarder records a settled turn before it folds the run's status in,
+/// and an undo reads that status to refuse mid-run. Waiting on the row alone
+/// therefore lets a preview race the settle on a loaded machine.
+async fn wait_until_settled(f: &Fixture, lane_id: i64, turn: u32) {
     for _ in 0..100 {
         settle().await;
-        if f.service
+        let recorded = f
+            .service
             .store
             .lock()
             .turn(lane_id, turn)
-            .is_ok_and(|row| row.outcome == Some(TurnOutcome::Done))
-        {
+            .is_ok_and(|row| row.outcome == Some(TurnOutcome::Done));
+        let settled = !matches!(
+            f.service.registry.lane_status(lane_id).await,
+            Some(SessionStatus::Running | SessionStatus::Waiting)
+        );
+        if recorded && settled {
             return;
         }
     }
@@ -349,17 +364,7 @@ async fn a_turn_without_an_after_snapshot_is_unavailable_in_the_preview() {
     fs::remove_dir_all(&repo).unwrap();
     sink.send(HarnessEvent::RunSettled { aborted: false })
         .unwrap();
-    for _ in 0..100 {
-        settle().await;
-        if f.service
-            .store
-            .lock()
-            .turn(lane.id, 1)
-            .is_ok_and(|row| row.outcome == Some(TurnOutcome::Done))
-        {
-            break;
-        }
-    }
+    wait_until_settled(&f, lane.id, 1).await;
 
     let preview = f.service.preview_undo(&key, 1).await.unwrap();
 
