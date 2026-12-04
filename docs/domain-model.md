@@ -331,6 +331,47 @@ the table covers at most five weeks.
 A measure exists only once its event does. Agent rewinds and claim checks join
 the table when they log their own events, and neither is counted today.
 
+### Undo in the transcript
+
+Each settled prompt turn of a lane offers "Undo turn" on its footer, where a
+turn's other quiet actions already appear, and in its own right-click menu. The
+offer is made only with `turn_undo` on, only for a turn whose run has settled,
+only for a checkpoint whose snapshots are both readable and only for a turn
+that changed a file. A lane whose run is Running or Waiting offers nothing: an
+undo never races the agent's own writes.
+
+Choosing it opens the offer in a dock above the composer, not in a modal. The
+dock names the turn and what the removal does, worktree by worktree:
+
+```text
+Remove turn 4 · reverts 1 file in web +61 −40 · keeps t5 to t6, your edits · conflicts none
+```
+
+- "reverts" carries the files and the added and removed lines per repository.
+  Counts no snapshot proves read as counts unavailable, never as zero.
+- "keeps" names the later turns whose files the removal touches, as ranges,
+  and the user's own edits only when the preview proves an edit survives it. A
+  preview that cannot prove that leaves the clause out.
+- "conflicts none" becomes the reason when the removal cannot be made: the
+  conflicting paths, or the snapshot that is missing.
+
+Enter removes the turn, Escape closes the dock, and [Remove] and [Cancel] say
+the same. An offer that cannot run cleanly shows "Can't undo cleanly" in place
+of [Remove] and writes nothing: a turn is undone in every worktree of its lane
+or in none, so there is no partial apply to fall back on.
+
+An undone turn renders dimmed with "undone" in its footer and a [Restore]
+beside it, which puts back what the record removed and keeps everything written
+since. The state is read from `turn_undos` with the lane's turns, so a window
+that reloads, reopens the session or restarts the app shows the same undone
+turn and the same record to restore.
+
+With the flag off the transcript shows what it showed before undo existed: no
+offers, no dock, no checkpoint labels. Switching the flag off mid-session drops
+those reads and offers at once. The records a flag-on run wrote stay readable
+through the service, because turning a flag off stops actions and never
+deletes data.
+
 ## Lifecycles
 
 ### Lane
