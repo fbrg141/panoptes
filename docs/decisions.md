@@ -293,3 +293,24 @@ must not be dropped. Data a feature wrote stays readable when its flag is
 turned off; only the interface it guards goes away. Each phase ends with a
 graduate task that flips the default to on, and a later cleanup removes the
 flag and its dead code.
+
+## Count the revamp's evidence by UTC week
+
+*Decided 2026-12-04.*
+
+The Diagnostics pane's Revamp section counts the revamp's own actions from the
+event log: sessions started, runs (turns), undos, restores and conflicted
+undos, per week. Those numbers are the evidence the phase 1 review is compiled
+from, so they have to mean the same thing everywhere. A week starts on Monday
+at 00:00 UTC.
+
+The log is written in UTC days, so a UTC week never separates a line from the
+day file it came in, and one log gives the same table on every machine and
+across a daylight-saving change. A local week would move rows over the seam for
+one user and not another, which makes the evidence harder to compare rather
+than more personal.
+
+Only counts are kept: the fold reads a line's event name and timestamp, never
+its other fields, so a review can be compiled without reading anything the user
+said. A measure is added to the section only when the service writes its event,
+which is why rewinds and claim checks are absent until they log.

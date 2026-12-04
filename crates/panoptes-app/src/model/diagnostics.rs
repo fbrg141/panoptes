@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use chrono::TimeZone as _;
 use panoptes_core::service::Session;
 use panoptes_core::store::{Lane, Project};
 use panoptes_harness::SessionStatus;
@@ -467,6 +468,187 @@ pub fn analyze(
     Diagnostics { sessions }
 }
 
+// --- Revamp weekly counts --------------------------------------------------
+
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+const DAYS_PER_WEEK: i128 = 7;
+
+/// The measures the Diagnostics view's Revamp section counts week by week.
+///
+/// Each measure names exactly one event the service writes today, so the
+/// section never reports history that was not recorded. A later step adds its
+/// count by appending a variant here with the event its adapter writes: agent
+/// rewinds (C6) and claim checks (CC2, CC3) join this list that way once they
+/// log, and no code outside this enum has to learn the event name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RevampMeasure {
+    /// `sessionStarted`: a conversation opened, freshly or resumed.
+    SessionsStarted,
+    /// `runStarted`: one prompt-driven run, which is Panoptes' unit of a turn.
+    Turns,
+    /// `turnUndone`: a turn whose changes were removed.
+    Undos,
+    /// `undoRestored`: an undone turn put back.
+    Restores,
+    /// `undoConflicted`: an undo refused because later work overlapped it.
+    ConflictedUndos,
+}
+
+impl RevampMeasure {
+    /// Every measure the section shows, in column order.
+    pub const ALL: [Self; 5] = [
+        Self::SessionsStarted,
+        Self::Turns,
+        Self::Undos,
+        Self::Restores,
+        Self::ConflictedUndos,
+    ];
+
+    /// The logged event this measure counts.
+    pub fn event(self) -> &'static str {
+        match self {
+            Self::SessionsStarted => "sessionStarted",
+            Self::Turns => "runStarted",
+            Self::Undos => "turnUndone",
+            Self::Restores => "undoRestored",
+            Self::ConflictedUndos => "undoConflicted",
+        }
+    }
+
+    /// The heading the view prints above the measure's column.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SessionsStarted => "Sessions",
+            Self::Turns => "Turns",
+            Self::Undos => "Undos",
+            Self::Restores => "Restores",
+            Self::ConflictedUndos => "Conflicted",
+        }
+    }
+
+    /// The measure an event name counts, when it counts one.
+    pub fn from_event(event: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|measure| measure.event() == event)
+    }
+}
+
+/// One week's counts, and the same measures summed over the whole log. Read
+/// a measure through [`RevampCounts::get`], so a new measure needs no caller
+/// to change.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RevampCounts {
+    sessions_started: u32,
+    turns: u32,
+    undos: u32,
+    restores: u32,
+    conflicted_undos: u32,
+}
+
+impl RevampCounts {
+    /// The count for one measure, for callers that render every column.
+    pub fn get(self, measure: RevampMeasure) -> u32 {
+        match measure {
+            RevampMeasure::SessionsStarted => self.sessions_started,
+            RevampMeasure::Turns => self.turns,
+            RevampMeasure::Undos => self.undos,
+            RevampMeasure::Restores => self.restores,
+            RevampMeasure::ConflictedUndos => self.conflicted_undos,
+        }
+    }
+
+    fn bump(&mut self, measure: RevampMeasure) {
+        match measure {
+            RevampMeasure::SessionsStarted => self.sessions_started += 1,
+            RevampMeasure::Turns => self.turns += 1,
+            RevampMeasure::Undos => self.undos += 1,
+            RevampMeasure::Restores => self.restores += 1,
+            RevampMeasure::ConflictedUndos => self.conflicted_undos += 1,
+        }
+    }
+}
+
+/// A UTC week that holds at least one log line, keyed by the Monday opening
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RevampWeek {
+    /// Milliseconds at Monday 00:00 UTC, where the week starts.
+    start: i64,
+    pub counts: RevampCounts,
+}
+
+impl RevampWeek {
+    /// The week's first day as `YYYY-MM-DD`, in UTC because the boundary is.
+    /// A local rendering could name the day before the one the week opens on.
+    pub fn start_label(self) -> String {
+        match chrono::Utc.timestamp_millis_opt(self.start).single() {
+            Some(time) => time.format("%Y-%m-%d").to_string(),
+            None => self.start.to_string(),
+        }
+    }
+}
+
+/// The Revamp section's evidence: what the revamp steps did, week by week.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RevampWeeks {
+    /// Newest first, one row for every week the log has a timestamped line in,
+    /// so a week with no revamp action shows honest zeroes rather than being
+    /// mistaken for a week that was never logged.
+    pub weeks: Vec<RevampWeek>,
+    /// The same measures summed over the whole retained log.
+    pub total: RevampCounts,
+}
+
+impl RevampWeeks {
+    pub fn is_empty(&self) -> bool {
+        self.weeks.is_empty()
+    }
+}
+
+/// The Monday 00:00 UTC that opens the week `at` falls in, in unix
+/// milliseconds. Day 0 was a Thursday, three days after a Monday. The
+/// arithmetic runs wide and clamps at the edge of `i64`, where a corrupt
+/// timestamp has no representable Monday: it lands in the nearest week rather
+/// than overflowing.
+fn week_start(at: i64) -> i64 {
+    let days = i128::from(at).div_euclid(i128::from(DAY_MS));
+    let monday = days - (days + 3).rem_euclid(DAYS_PER_WEEK);
+    let start = monday * i128::from(DAY_MS);
+    start.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+}
+
+/// Counts the revamp's actions per UTC week from the event log alone.
+///
+/// Only a line's `event` name and `at` timestamp are read, so no prompt,
+/// reply, path or error text can reach the counts, and the totals stay global:
+/// the pane's project and lane pickers change what is listed, never these
+/// columns, which is what the G1 review needs. Weeks start Monday 00:00 UTC,
+/// whatever the local time zone. A line without an integer `at` cannot be
+/// placed in a week and is left out; the writer always sets one.
+pub fn revamp_weekly(events: &[Value]) -> RevampWeeks {
+    let mut by_week: BTreeMap<i64, RevampCounts> = BTreeMap::new();
+    let mut total = RevampCounts::default();
+    for event in events {
+        let Some(at) = event.get("at").and_then(Value::as_i64) else {
+            continue;
+        };
+        let counts = by_week.entry(week_start(at)).or_default();
+        let Some(measure) = RevampMeasure::from_event(text(event, "event").unwrap_or_default())
+        else {
+            continue;
+        };
+        counts.bump(measure);
+        total.bump(measure);
+    }
+    let weeks = by_week
+        .into_iter()
+        .rev()
+        .map(|(start, counts)| RevampWeek { start, counts })
+        .collect();
+    RevampWeeks { weeks, total }
+}
+
 /// One short, useful label for an event row; the full object stays available.
 pub fn event_summary(event: &Value) -> String {
     match text(event, "event").unwrap_or("event") {
@@ -735,5 +917,254 @@ mod tests {
             ),
             "1k in · 20 out"
         );
+    }
+
+    /// One week in milliseconds, for fixtures a week apart.
+    const WEEK_MS: i64 = 7 * DAY_MS;
+
+    /// 2025-11-10 00:00 UTC was a Monday.
+    const MONDAY: i64 = 20_402 * DAY_MS;
+
+    /// The counts of one row in `RevampMeasure::ALL` order, so a fixture is
+    /// compared as the table the view prints.
+    fn counts_row(counts: RevampCounts) -> [u32; 5] {
+        RevampMeasure::ALL.map(|measure| counts.get(measure))
+    }
+
+    /// Three weeks of a real-looking log: two sessions in one lane, a
+    /// conflicted undo, a restore, a fourth week with no revamp action, and the
+    /// log's own other events around them.
+    fn fixture_log() -> Vec<Value> {
+        let second = MONDAY + WEEK_MS;
+        let third = MONDAY + 2 * WEEK_MS;
+        vec![
+            json!({"at": MONDAY + 1, "event": "sessionStarted", "key": "panoptes:1", "harness": "pi", "lane": 4, "resumed": false, "readOnly": false}),
+            json!({"at": MONDAY + 2, "event": "runStarted", "key": "panoptes:1"}),
+            json!({"at": MONDAY + 3, "event": "toolCall", "key": "panoptes:1", "id": "t1", "name": "edit", "kind": "edit", "status": "done", "editedPaths": ["src/main.rs"]}),
+            json!({"at": MONDAY + 4, "event": "turnUndone", "lane": 4, "turn": 2, "worktrees": 1, "files": 3}),
+            json!({"at": MONDAY + WEEK_MS - 1, "event": "runStarted", "key": "panoptes:2"}),
+            json!({"at": second, "event": "sessionStarted", "key": "panoptes:2", "harness": "pi", "lane": 4, "resumed": true, "readOnly": false}),
+            json!({"at": second + 4, "event": "runStarted", "key": "panoptes:2"}),
+            json!({"at": second + 5, "event": "undoConflicted", "lane": 4, "turn": 3, "files": 1}),
+            json!({"at": third, "event": "runStarted", "key": "panoptes:1"}),
+            json!({"at": third + 9, "event": "undoRestored", "lane": 4, "id": 7}),
+            json!({"at": third + 10, "event": "modelCall", "key": "panoptes:1", "messageId": "m1", "usage": {"inputTokens": 10}, "failed": false}),
+            json!({"at": third + WEEK_MS, "event": "status", "key": "panoptes:1", "status": "done"}),
+        ]
+    }
+
+    #[test]
+    fn weekly_counts_bucket_by_utc_monday() {
+        let weeks = revamp_weekly(&fixture_log());
+        let rows: Vec<_> = weeks
+            .weeks
+            .iter()
+            .map(|week| (week.start_label(), counts_row(week.counts)))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                // The fourth week holds only the log's own events.
+                ("2025-12-01".to_string(), [0, 0, 0, 0, 0]),
+                ("2025-11-24".to_string(), [0, 1, 0, 1, 0]),
+                ("2025-11-17".to_string(), [1, 1, 0, 0, 1]),
+                // The last millisecond before the Monday and the first after
+                // it belong to different weeks.
+                ("2025-11-10".to_string(), [1, 2, 1, 0, 0]),
+            ]
+        );
+        assert_eq!(counts_row(weeks.total), [2, 4, 1, 1, 1]);
+    }
+
+    #[test]
+    fn the_weeks_add_up_to_the_total() {
+        let weeks = revamp_weekly(&fixture_log());
+        let mut summed = [0u32; 5];
+        for week in &weeks.weeks {
+            for (column, count) in counts_row(week.counts).into_iter().enumerate() {
+                summed[column] += count;
+            }
+        }
+        assert_eq!(summed, counts_row(weeks.total));
+        assert_eq!(summed, [2, 4, 1, 1, 1]);
+    }
+
+    #[test]
+    fn only_event_names_and_timestamps_reach_the_counts() {
+        let events = fixture_log();
+        let bare: Vec<Value> = events
+            .iter()
+            .map(|event| json!({"at": event.get("at"), "event": event.get("event")}))
+            .collect();
+        assert_eq!(revamp_weekly(&bare), revamp_weekly(&events));
+        let noisy = json!({
+            "at": MONDAY, "event": "turnUndone",
+            "prompt": "a prompt that must never be counted",
+            "editedPaths": ["/Users/someone/secret.rs"],
+            "message": "a reply that must never be counted",
+        });
+        assert_eq!(counts_row(revamp_weekly(&[noisy]).total), [0, 0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn the_weekly_counts_are_global_rather_than_scoped_to_a_pane_filter() {
+        // The pane's project and lane pickers narrow the session listing; the
+        // Revamp columns are the review's totals and never narrow.
+        let weeks = revamp_weekly(&[
+            json!({"at": MONDAY, "event": "runStarted", "key": "panoptes:1", "lane": 4, "project": 1}),
+            json!({"at": MONDAY + 1, "event": "runStarted", "key": "panoptes:9", "lane": 7, "project": 2}),
+            json!({"at": MONDAY + 2, "event": "runStarted"}),
+            json!({"at": MONDAY + 3, "event": "sessionStarted", "key": "fake:outside-any-lane"}),
+        ]);
+        assert_eq!(weeks.weeks.len(), 1);
+        assert_eq!(counts_row(weeks.weeks[0].counts), [1, 3, 0, 0, 0]);
+        assert_eq!(counts_row(weeks.total), [1, 3, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_week_without_a_revamp_action_is_a_row_of_zeroes() {
+        let weeks = revamp_weekly(&[
+            json!({"at": MONDAY + 5, "event": "modelCall", "key": "panoptes:1"}),
+            json!({"at": MONDAY + WEEK_MS, "event": "error", "command": "open", "kind": "exited", "message": "The agent process ended"}),
+        ]);
+        assert_eq!(weeks.weeks.len(), 2);
+        assert!(
+            weeks
+                .weeks
+                .iter()
+                .all(|week| counts_row(week.counts) == [0; 5])
+        );
+        assert_eq!(counts_row(weeks.total), [0; 5]);
+    }
+
+    #[test]
+    fn a_line_without_an_integer_timestamp_is_never_placed_in_a_week() {
+        let weeks = revamp_weekly(&[
+            json!({"event": "turnUndone", "lane": 4, "turn": 2}),
+            json!({"at": "yesterday", "event": "turnUndone", "lane": 4, "turn": 2}),
+            json!({"at": 1.5, "event": "turnUndone", "lane": 4, "turn": 2}),
+        ]);
+        assert!(weeks.is_empty());
+        assert_eq!(counts_row(weeks.total), [0; 5]);
+    }
+
+    #[test]
+    fn every_measure_counts_its_own_event_once() {
+        let events: Vec<Value> = RevampMeasure::ALL
+            .iter()
+            .map(|measure| json!({"at": MONDAY, "event": measure.event(), "key": "panoptes:1"}))
+            .collect();
+        let weeks = revamp_weekly(&events);
+        assert_eq!(weeks.weeks.len(), 1);
+        assert_eq!(counts_row(weeks.weeks[0].counts), [1, 1, 1, 1, 1]);
+        for measure in RevampMeasure::ALL {
+            assert_eq!(RevampMeasure::from_event(measure.event()), Some(measure));
+            let alone = revamp_weekly(&[json!({"at": MONDAY, "event": measure.event()})]);
+            for other in RevampMeasure::ALL {
+                let expected = u32::from(other == measure);
+                assert_eq!(alone.total.get(other), expected, "{:?}", other.label());
+            }
+        }
+        assert_eq!(RevampMeasure::from_event("modelCall"), None);
+        let mut labels: Vec<&str> = RevampMeasure::ALL.iter().map(|m| m.label()).collect();
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(labels.len(), RevampMeasure::ALL.len());
+    }
+
+    #[test]
+    fn the_week_label_names_the_monday_in_utc() {
+        assert_eq!(
+            RevampWeek {
+                start: MONDAY,
+                counts: RevampCounts::default(),
+            }
+            .start_label(),
+            "2025-11-10"
+        );
+        // A timestamp outside the calendar still reports its instant rather
+        // than an empty column.
+        assert_eq!(
+            RevampWeek {
+                start: i64::MAX,
+                counts: RevampCounts::default(),
+            }
+            .start_label(),
+            i64::MAX.to_string()
+        );
+    }
+
+    use crate::model::test_support as ts;
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+
+        #[test]
+        fn a_bucket_starts_on_the_monday_that_opens_it(at in -1_000_000_000_000_000i64..1_000_000_000_000_000i64) {
+            let start = week_start(at);
+            prop_assert!(start <= at);
+            prop_assert!((at - start) < WEEK_MS);
+            prop_assert_eq!(start.rem_euclid(DAY_MS), 0);
+            prop_assert_eq!((start.div_euclid(DAY_MS) + 3).rem_euclid(7), 0, "{} is a Monday", start);
+            prop_assert_eq!(week_start(start), start);
+            prop_assert_eq!(week_start(at.div_euclid(DAY_MS) * DAY_MS), start);
+        }
+
+        #[test]
+        fn any_timestamp_lands_in_a_bucket_that_holds_it(at in any::<i64>()) {
+            let start = week_start(at);
+            prop_assert!(start <= at);
+            prop_assert!(i128::from(at) - i128::from(start) < i128::from(WEEK_MS));
+        }
+
+        #[test]
+        fn moving_a_line_whole_weeks_moves_its_bucket_the_same_way(
+            at in -1_000_000_000_000_000i64..1_000_000_000_000_000i64,
+            weeks in 0i64..1_000,
+        ) {
+            prop_assert_eq!(
+                week_start(at + weeks * WEEK_MS),
+                week_start(at) + weeks * WEEK_MS
+            );
+        }
+
+        #[test]
+        fn the_weeks_add_up_to_the_total_of_any_log(lines in ts::arb_log_events(8)) {
+            let counted = revamp_weekly(&lines);
+            for measure in RevampMeasure::ALL {
+                let summed: u32 = counted.weeks.iter().map(|week| week.counts.get(measure)).sum();
+                prop_assert_eq!(summed, counted.total.get(measure));
+                let logged = lines
+                    .iter()
+                    .filter(|line| line.get("at").and_then(Value::as_i64).is_some())
+                    .filter(|line| {
+                        line.get("event").and_then(Value::as_str) == Some(measure.event())
+                    })
+                    .count() as u32;
+                prop_assert_eq!(logged, counted.total.get(measure));
+            }
+        }
+
+        #[test]
+        fn the_fold_reads_nothing_but_the_event_name_and_the_timestamp(
+            lines in ts::arb_log_events(8),
+        ) {
+            let bare: Vec<Value> = lines
+                .iter()
+                .map(|line| {
+                    let mut fields = serde_json::Map::new();
+                    for field in ["at", "event"] {
+                        if let Some(value) = line.get(field) {
+                            fields.insert(field.into(), value.clone());
+                        }
+                    }
+                    Value::Object(fields)
+                })
+                .collect();
+            let reversed: Vec<Value> = lines.iter().rev().cloned().collect();
+            prop_assert_eq!(revamp_weekly(&lines), revamp_weekly(&bare));
+            prop_assert_eq!(revamp_weekly(&lines), revamp_weekly(&reversed));
+        }
     }
 }
