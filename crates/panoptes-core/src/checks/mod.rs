@@ -8,13 +8,15 @@
 //! shows nothing; so does a claim no command can answer.
 //!
 //! This module root holds the vocabulary the steps share. Discovery reads a
-//! repository tree and never runs anything; the runner that executes a
-//! discovered command on a materialised tree and the store row that records
-//! the answer arrive in later steps.
+//! repository tree and never runs anything; [`run`] puts a turn's tree on disk
+//! and runs the discovered command there. The store row that records the answer
+//! arrives in a later step.
 
 pub mod discover;
+pub mod run;
 
 pub use discover::{CheckRequest, CheckSource, DiscoveredCheck, FileTree, discover};
+pub use run::{CheckOutcome, CheckResult, CheckRunner, CheckTarget, Unavailable};
 
 /// The kind of fact a claim asserts, and therefore the kind of check that
 /// can confirm it.

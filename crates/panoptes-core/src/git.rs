@@ -1,4 +1,6 @@
-//! Bounded, blocking process execution for Git calls made on worker threads.
+//! Bounded, blocking process execution on worker threads, for every Git call
+//! Panoptes makes and for the repository commands a claim check runs: both
+//! need a deadline, a drained pipe and a child group that dies as a whole.
 
 /// Tree-level helpers built on this runner: a merge identity for a bare tree,
 /// an in-memory three-way merge, and the paths two trees differ by.
@@ -81,6 +83,34 @@ pub(crate) fn output_with_timeout(
     timeout: Duration,
 ) -> anyhow::Result<Output> {
     let program = command.get_program().to_string_lossy().into_owned();
+    match within(command, input, timeout)? {
+        Some(output) => Ok(output),
+        None => bail!(
+            "{program} did not finish within {} seconds",
+            timeout.as_secs()
+        ),
+    }
+}
+
+/// Runs a command within `timeout`, with no input, and reports the deadline as
+/// a value: `Ok(None)` means it was stopped, so the caller says what a timeout
+/// means for it. Git calls treat it as a failure; a check reads it as an answer
+/// that is unavailable rather than false.
+pub(crate) fn output_within(
+    command: &mut Command,
+    timeout: Duration,
+) -> anyhow::Result<Option<Output>> {
+    within(command, None, timeout)
+}
+
+/// The shared runner: drains both pipes while the command runs, and kills the
+/// whole child group at the deadline so no helper keeps a pipe open.
+fn within(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> anyhow::Result<Option<Output>> {
+    let program = command.get_program().to_string_lossy().into_owned();
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -125,10 +155,7 @@ pub(crate) fn output_with_timeout(
             let _ = writer.join();
             let _ = out.join();
             let _ = err.join();
-            bail!(
-                "{program} did not finish within {} seconds",
-                timeout.as_secs()
-            );
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -141,11 +168,11 @@ pub(crate) fn output_with_timeout(
     let stderr = err
         .join()
         .map_err(|_| anyhow::anyhow!("{program} error reader failed"))??;
-    Ok(Output {
+    Ok(Some(Output {
         status,
         stdout,
         stderr,
-    })
+    }))
 }
 
 fn stop_group(child: &mut std::process::Child) {
