@@ -33,6 +33,56 @@ enum DetailTab {
     Raw,
 }
 
+impl DetailTab {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Activity => "activity",
+            Self::Tools => "tools",
+            Self::Changes => "changes",
+            Self::Raw => "raw",
+        }
+    }
+
+    fn from_id(id: &str) -> Self {
+        match id {
+            "tools" => Self::Tools,
+            "changes" => Self::Changes,
+            "raw" => Self::Raw,
+            _ => Self::Activity,
+        }
+    }
+}
+
+/// The detail tabs, with the counts their panels would show.
+fn detail_tabs(selected: Option<&SessionDiagnostics>) -> Vec<Tab> {
+    vec![
+        Tab {
+            id: "activity",
+            label: "Activity".into(),
+            icon: Some("history"),
+            count: None,
+        },
+        Tab {
+            id: "tools",
+            label: "Tool calls".into(),
+            icon: Some("terminal"),
+            count: selected.map(|s| s.tools.len()),
+        },
+        Tab {
+            id: "changes",
+            label: "Changes".into(),
+            icon: Some("file-diff"),
+            count: selected.map(|s| s.changes.len()),
+        },
+        Tab {
+            id: "raw",
+            label: "Raw JSON".into(),
+            icon: Some("file"),
+            count: None,
+        },
+    ]
+}
+
 enum TreeRow {
     Project(String),
     Lane { title: String, branch: String },
@@ -1182,55 +1232,15 @@ impl Render for DiagnosticsPane {
             .and_then(|key| diagnostics.get_in(key, self.filter));
         let selected_event = self.selected_event.and_then(|index| self.events.get(index));
         let this = cx.entity().downgrade();
-        let tabs = ds::tabs(
-            vec![
-                Tab {
-                    id: "activity",
-                    label: "Activity".into(),
-                    icon: Some("history"),
-                    count: None,
-                },
-                Tab {
-                    id: "tools",
-                    label: "Tool calls".into(),
-                    icon: Some("terminal"),
-                    count: selected.map(|s| s.tools.len()),
-                },
-                Tab {
-                    id: "changes",
-                    label: "Changes".into(),
-                    icon: Some("file-diff"),
-                    count: selected.map(|s| s.changes.len()),
-                },
-                Tab {
-                    id: "raw",
-                    label: "Raw JSON".into(),
-                    icon: Some("file"),
-                    count: None,
-                },
-            ],
-            match self.tab {
-                DetailTab::Activity => "activity",
-                DetailTab::Tools => "tools",
-                DetailTab::Changes => "changes",
-                DetailTab::Raw => "raw",
-            },
-            &p,
-            {
-                let this = this.clone();
-                move |id, _, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.tab = match id {
-                            "tools" => DetailTab::Tools,
-                            "changes" => DetailTab::Changes,
-                            "raw" => DetailTab::Raw,
-                            _ => DetailTab::Activity,
-                        };
-                        cx.notify();
-                    });
-                }
-            },
-        );
+        let tabs = ds::tabs(detail_tabs(selected), self.tab.id(), &p, {
+            let this = this.clone();
+            move |id, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.tab = DetailTab::from_id(id);
+                    cx.notify();
+                });
+            }
+        });
         let body = match self.tab {
             DetailTab::Activity => self.activity(&visible, &p, cx).into_any_element(),
             DetailTab::Tools => self.tools(selected, &query, &p, cx).into_any_element(),
