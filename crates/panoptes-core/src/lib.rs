@@ -5,6 +5,7 @@
 
 pub mod changes;
 pub mod checks;
+pub mod claims;
 pub mod cleanup;
 pub mod eventlog;
 pub mod features;
