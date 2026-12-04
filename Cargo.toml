@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/panoptes-app",
+    "crates/panoptes-claude",
     "crates/panoptes-core",
     "crates/panoptes-harness",
     "crates/panoptes-pi",
@@ -25,11 +26,12 @@ async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["process", "io-util", "sync", "rt", "macros", "time", "fs"] }
-# Test-only: property tests (dev-dependencies of panoptes-core and
-# panoptes-app), reviewed under docs/dependencies.md.
+# Test-only: property tests (a dev-dependency of panoptes-claude,
+# panoptes-core and panoptes-app), reviewed under docs/dependencies.md.
 proptest = "1"
 panoptes-harness = { path = "crates/panoptes-harness" }
 panoptes-pi = { path = "crates/panoptes-pi" }
+panoptes-claude = { path = "crates/panoptes-claude" }
 panoptes-core = { path = "crates/panoptes-core" }
 
 [profile.release]
