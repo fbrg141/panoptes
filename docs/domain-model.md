@@ -255,6 +255,29 @@ A section is a kind's name, `command` is the command line and `directory` is
 where to run it, relative to the repository root. A missing, empty or malformed
 file changes nothing.
 
+A check never runs in the user's checkout. The turn's `after_tree` is committed
+under Panoptes' own identity and checked out into a disposable worktree at
+`<app data>/checks/<lane>-<turn>-<project>`, and the project's `copyFiles` are
+copied in from the checkout, because a test often needs the local `.env` the
+repository ignores. Discovery reads that tree and not the worktree, so the
+command answers the turn's own code. It runs through `sh` with the login shell
+`PATH`, at a lower priority and under a ten minute deadline that stops every
+process the command started. One check runs per repository at a time and two
+in all.
+
+The user's repository gains a temporary worktree with its own index; HEAD, the
+branch, the index, the stash and the configuration stay as they were, and the
+tree is removed when the check ends. A run interrupted by a crash leaves its
+tree behind, so the app sweeps the checks folder as it starts, while the
+`claim_checks` flag is on.
+
+A result is held, false or unavailable. Unavailable covers the deadline, a
+program or package that is not installed and a tree that could not be
+materialised: Panoptes installs no dependencies, so a missing toolchain is
+missing evidence and never a false claim. The command's last 200 output lines
+are kept in memory for the claim row; no output reaches the store or the event
+log.
+
 ### Undo records
 
 Undoing a turn, or rewinding to an earlier one, records what it changed in
