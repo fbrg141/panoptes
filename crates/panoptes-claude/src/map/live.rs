@@ -1,9 +1,12 @@
 //! Claude Code's stream records as neutral harness events.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use panoptes_harness::{
-    Block, DeltaKind, HarnessEvent, Message, Role, StopReason, ToolCall, ToolStatus, Usage,
+    Block, DeltaKind, HarnessEvent, Message, NoticeLevel, Role, StopReason, ToolCall, ToolStatus,
+    Usage,
 };
 use serde_json::Value;
 
@@ -88,9 +91,26 @@ pub struct EventMapper {
     current: Option<String>,
     /// Tool calls that have not finished, by id.
     calls: HashMap<String, ToolCall>,
+    /// Whether a run is in flight, shared with the session so a prompt can be
+    /// refused while the CLI is still working on the last one.
+    running: Arc<AtomicBool>,
 }
 
 impl EventMapper {
+    /// A mapper that reports the run it is in through `running`: `true` from
+    /// the turn's start until the turn settles.
+    pub fn new(running: Arc<AtomicBool>) -> Self {
+        Self {
+            running,
+            ..Self::default()
+        }
+    }
+
+    /// Whether a run is in flight.
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Relaxed)
+    }
+
     /// `now` is when the record arrived, Unix milliseconds, for the rare
     /// record that carries no time of its own.
     pub fn map(&mut self, record: Value, now: i64) -> Vec<HarnessEvent> {
@@ -105,10 +125,23 @@ impl EventMapper {
             "assistant" => self.assistant(&record, now),
             "user" => self.user(&record, now),
             "result" => self.result(&record, now),
-            // `control_request` and `control_response` belong to the interrupt
-            // protocol, which the process answers. Everything else Claude Code
-            // writes on this stream is its own bookkeeping (hooks, rate limits,
-            // command lists, prompt snapshots) and has no neutral meaning.
+            // A request from the CLI is a dialog it wants the host to answer.
+            // The only one recorded is none at all: headless, Claude Code
+            // denies rather than asking. Answering an unrecorded one would
+            // invent a protocol, and waiting for one would hang the turn, so
+            // the user is told what is blocking instead.
+            "control_request" => {
+                let subtype = record["request"]["subtype"].as_str().unwrap_or("unknown");
+                vec![HarnessEvent::Notice {
+                    level: NoticeLevel::Warning,
+                    text: format!(
+                        "Claude Code asked for something Panoptes cannot answer ({subtype})"
+                    ),
+                }]
+            }
+            // Everything else Claude Code writes on this stream is its own
+            // bookkeeping (hooks, rate limits, command lists, prompt
+            // snapshots) and has no neutral meaning.
             _ => Vec::new(),
         }
     }
@@ -117,7 +150,10 @@ impl EventMapper {
     /// it marks the turn's start.
     fn system(&mut self, record: &Value) -> Vec<HarnessEvent> {
         match record["subtype"].as_str() {
-            Some("init") => vec![HarnessEvent::RunStarted],
+            Some("init") => {
+                self.running.store(true, Ordering::Relaxed);
+                vec![HarnessEvent::RunStarted]
+            }
             _ => Vec::new(),
         }
     }
@@ -396,6 +432,7 @@ impl EventMapper {
         events.extend(self.finish_calls(now));
         self.messages.clear();
         self.current = None;
+        self.running.store(false, Ordering::Relaxed);
         events.push(HarnessEvent::RunSettled { aborted });
         events
     }
