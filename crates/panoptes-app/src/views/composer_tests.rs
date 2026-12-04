@@ -10,13 +10,14 @@ use gpui_kit::*;
 use panoptes_harness::{ModelInfo, SessionSettings};
 
 use panoptes_core::features::{Feature, FeatureFlag};
-use panoptes_core::service::UndoPreview;
+use panoptes_core::service::{TurnSummary, TurnUndoSummary, TurnWorktreeSummary, UndoPreview};
+use panoptes_core::store::{Boundary, TurnOutcome, UndoKind, UndoState};
 
 use super::Composer;
 use crate::backend::Backend;
 use crate::model::conversation::Conversation;
-use crate::model::undo::{UndoDock, UndoOffer};
-use crate::store::AppStore;
+use crate::model::undo::{UndoDock, UndoOffer, UndoRemoval};
+use crate::store::{AppStore, Startup};
 use crate::ui::Ui;
 use crate::views::picker::PickerEvent;
 
@@ -141,6 +142,51 @@ impl Fixture {
     fn dock(&mut self) -> Option<UndoDock> {
         self.store
             .read_with(&self.cx, |s, _| s.state.undo_docks.get(KEY).cloned())
+    }
+
+    /// The lane turns of the session, with `undo` recorded on turn 4, as the
+    /// turn read answers after a removal.
+    fn record_undo(&mut self, undo: Option<(i64, UndoState)>) {
+        let summary = TurnSummary {
+            lane_id: 7,
+            turn: 4,
+            message_id: Some("u4".into()),
+            prompt_label: "fix the login".into(),
+            outcome: Some(TurnOutcome::Done),
+            started_at: 0,
+            settled_at: Some(1),
+            worktrees: vec![TurnWorktreeSummary {
+                project_id: 1,
+                project_name: "web".into(),
+                boundary: Boundary::Exact,
+                human_edits_before: false,
+                files_changed: Some(1),
+                added: Some(1),
+                removed: Some(0),
+                available: true,
+            }],
+            undo: undo.map(|(id, state)| TurnUndoSummary {
+                id,
+                group_id: format!("undo:7:4:{id}"),
+                kind: UndoKind::Undo,
+                why: None,
+                state,
+            }),
+        };
+        self.store.update(&mut self.cx, |store, _| {
+            let checkpoints = store.state.turns.entry(KEY.into()).or_default();
+            let generation = checkpoints.begin_refresh();
+            assert!(checkpoints.apply_refresh(generation, &[summary]));
+        });
+    }
+
+    fn messages(&mut self) -> usize {
+        self.store.read_with(&self.cx, |s, _| {
+            s.state
+                .conversations
+                .get(KEY)
+                .map_or(0, |c| c.messages.len())
+        })
     }
 
     fn press(&mut self, keys: &str) {
@@ -278,4 +324,146 @@ fn a_dock_below_its_flag_shows_nothing_and_takes_no_key() {
         Some(UndoDock::Reading { turn: 4 }),
         "the composer did not answer for a dock it does not show"
     );
+}
+
+/// The dock a finished removal shows: turn 4 is out, and its record is the one
+/// a restore or a note starts from.
+fn removed() -> UndoDock {
+    UndoDock::Removed(UndoRemoval {
+        turn: 4,
+        undo_id: 11,
+        worktrees: vec![panoptes_core::service::UndoWorktreeChange {
+            project_id: 1,
+            project_name: "web".into(),
+            files: 1,
+            paths: vec!["src/login.tsx".into()],
+        }],
+    })
+}
+
+#[::core::prelude::v1::test]
+fn the_key_puts_the_turn_back_while_the_field_is_empty() {
+    let mut f = composer_docked(true, false, "", Some(removed()));
+    f.record_undo(Some((11, UndoState::Applied)));
+
+    f.press("cmd-z");
+
+    assert_eq!(
+        f.dock(),
+        None,
+        "the key restored the record the lane reports"
+    );
+    assert_eq!(f.draft(), "", "the field was empty and stays empty");
+    assert_eq!(f.messages(), 0, "no prompt left for the agent");
+}
+
+#[::core::prelude::v1::test]
+fn the_key_leaves_the_field_its_own_undo_while_a_draft_is_typed() {
+    let mut f = composer_docked(true, false, "typed but not sent", Some(removed()));
+    f.record_undo(Some((11, UndoState::Applied)));
+
+    f.press("cmd-z");
+
+    assert_eq!(f.dock(), Some(removed()), "the field kept the key");
+    assert_eq!(f.messages(), 0, "no prompt left for the agent");
+}
+
+#[::core::prelude::v1::test]
+fn the_key_takes_nothing_back_once_the_undo_is_restored() {
+    let mut f = composer_docked(true, false, "", Some(removed()));
+    f.record_undo(Some((11, UndoState::Restored)));
+
+    f.press("cmd-z");
+
+    assert_eq!(f.dock(), Some(removed()), "there was nothing to take back");
+}
+
+#[::core::prelude::v1::test]
+fn the_key_does_nothing_with_its_flag_off() {
+    // The flag is off, so no dock is drawn and the key is not the app's.
+    let mut f = composer(true, false, "");
+    f.store.update(&mut f.cx, |store, _| {
+        store.state.undo_docks.insert(KEY.into(), removed());
+    });
+    f.record_undo(Some((11, UndoState::Applied)));
+
+    f.press("cmd-z");
+
+    assert_eq!(
+        f.dock(),
+        Some(removed()),
+        "a dock below its flag is not drawn"
+    );
+}
+
+#[::core::prelude::v1::test]
+fn telling_the_agent_writes_the_note_and_sends_nothing() {
+    let mut f = composer_docked(true, false, "", Some(removed()));
+
+    f.composer.update_in(&mut f.cx, |composer, window, cx| {
+        composer.tell_agent(window, cx)
+    });
+
+    assert_eq!(
+        f.draft(),
+        "I removed turn 4's changes to web/src/login.tsx.",
+        "the note names what the removal took out"
+    );
+    assert!(f.field_focused(), "the caret is in the note, to edit it");
+    assert!(
+        !f.store
+            .read_with(&f.cx, |s, _| s.state.sending.contains(KEY)),
+        "nothing was marked as sending"
+    );
+    assert_eq!(f.messages(), 0, "the note was not sent to the agent");
+    assert_eq!(
+        f.dock(),
+        Some(removed()),
+        "the dock waits for the prompt that is actually sent"
+    );
+}
+
+#[::core::prelude::v1::test]
+fn a_prompt_that_never_reached_the_agent_leaves_the_removal_dock() {
+    // No harness has this session open, so the send fails. The dock reports a
+    // fact that is still true, and only a prompt the agent took hides it.
+    let mut f = composer_docked(false, false, "hello agent", None);
+    f.cx.executor().allow_parking();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while f
+        .store
+        .read_with(&f.cx, |s, _| s.state.startup != Startup::Ready)
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+        f.cx.run_until_parked();
+    }
+    // The listing the app reads at startup keeps only the docks of the
+    // sessions it holds, so the removal is made after it, as a real one is.
+    f.store.update(&mut f.cx, |store, _| {
+        store.state.undo_docks.insert(KEY.into(), removed());
+    });
+
+    f.press("enter");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while f
+        .store
+        .read_with(&f.cx, |s, _| s.state.sending.contains(KEY))
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+        f.cx.run_until_parked();
+    }
+    assert!(
+        f.store.read_with(&f.cx, |s, _| s.state.error.is_some()),
+        "the send failed"
+    );
+    assert_eq!(
+        f.dock(),
+        Some(removed()),
+        "a prompt the agent never took left the dock in place"
+    );
+    assert_eq!(f.messages(), 0, "no prompt reached the agent");
+    assert_eq!(f.draft(), "hello agent", "the draft came back to be sent");
 }

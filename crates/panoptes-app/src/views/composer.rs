@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use base64::Engine as _;
 use gpui_kit::component::input::{
     Enter, Escape, IndentInline, InlineToken, InputContent, InputEvent, MoveDown, MoveUp,
-    OutdentInline, Textarea, TextareaState,
+    OutdentInline, Textarea, TextareaState, Undo,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -21,19 +21,19 @@ use crate::ds::{
 use crate::model::composer::{
     EnterInput, EnterKey, EscapeInput, EscapeKey, LaneRequest, Query, available_commands,
     command_at, compose_prompt, context_label, continue_list, enter_key, escape_key,
-    insert_command, insert_mention, lane_request, match_commands, match_files, mention_at,
-    mention_label, next_level, restore_unsent, segments,
+    insert_command, insert_mention, insert_note, lane_request, match_commands, match_files,
+    mention_at, mention_label, next_level, restore_unsent, segments,
 };
 use crate::model::picker::{
     chip_model_groups, session_thinking_groups, short_model_id, shortcut_model_groups,
 };
-use crate::model::undo::UndoDock;
+use crate::model::undo::{RestoreInput, RestoreKey, UndoDock, removal_note, restore_key};
 use crate::model::usage::{session_usage_detail, session_usage_label, sum_usage};
 use crate::store::{AppStore, Draft};
 use crate::theme::{Palette, PaletteExt as _};
 use crate::ui::{Overlay, Ui};
 use crate::views::picker::{Picker, PickerEvent, PickerState};
-use crate::views::undo::dock_view;
+use crate::views::undo::{OnTellAgent, dock_view};
 use crate::zoom::px;
 
 /// Mentions offered at once; typing narrows them.
@@ -667,6 +667,7 @@ impl Render for Composer {
         let on_model = this.clone();
         let on_paste = this.clone();
         let on_drop = this.clone();
+        let on_undo_key = this.clone();
         let store = self.store.clone();
         let key = self.key.clone();
 
@@ -788,6 +789,15 @@ impl Render for Composer {
                             let key = this.key.clone();
                             this.store.update(cx, |store, cx| store.abort(key, cx));
                         }
+                    }
+                });
+            })
+            .capture_action(move |_: &Undo, window, cx| {
+                let _ = on_undo_key.update(cx, |this, cx| {
+                    // ⌘Z takes back the last undo while the field has no draft
+                    // of its own to undo; a draft keeps its edit history.
+                    if this.restore_undo_on_key(window, cx) {
+                        cx.stop_propagation();
                     }
                 });
             })
@@ -1004,13 +1014,19 @@ impl Render for Composer {
                         let _ = send.update(cx, |this, cx| this.submit(false, window, cx));
                     })
             });
+        let tell_agent: OnTellAgent = {
+            let this = this.clone();
+            Box::new(move |window, cx| {
+                let _ = this.update(cx, |this, cx| this.tell_agent(window, cx));
+            })
+        };
         // The dock sits above the field, in the same column, so the removal
         // it offers is read next to the message it would be followed by.
         div()
             .w_full()
             .children(
                 dock.as_ref()
-                    .map(|dock| dock_view(dock, &self.store, &self.key, &p)),
+                    .map(|dock| dock_view(dock, &self.store, &self.key, tell_agent, &p)),
             )
             .child(frame.child(toolbar))
             .into_any_element()
@@ -1036,7 +1052,8 @@ impl Composer {
         true
     }
 
-    /// Closes the dock, unless the removal it shows is already being written.
+    /// Closes the dock, unless the removal it shows is already being written
+    /// or has been made: a finished removal waits for the next prompt.
     fn cancel_dock(&mut self, cx: &mut Context<Self>) -> bool {
         let cancelable = self
             .store
@@ -1051,6 +1068,40 @@ impl Composer {
         self.store
             .update(cx, |store, cx| store.cancel_undo(key, cx));
         true
+    }
+
+    /// What ⌘Z does here: takes back the newest undo of the session while there
+    /// is no draft to undo, and leaves the key to the field's own edit history
+    /// otherwise. False when nothing was restored, so the key keeps its way.
+    pub(crate) fn restore_undo_on_key(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let key = RestoreInput {
+            field_focused: self.field_focused(window, cx),
+            empty: self.empty(cx),
+        };
+        restore_key(key) == RestoreKey::Restore
+            && self.store.update(cx, |store, cx| {
+                store.restore_last_undo(self.key.clone(), cx)
+            })
+    }
+
+    /// Whether the composer has nothing to say yet: no text and no files.
+    fn empty(&self, cx: &App) -> bool {
+        self.text(cx).trim().is_empty() && self.attachments.is_empty()
+    }
+
+    /// "Tell the agent": the removal's note in the message field, for the user
+    /// to edit and send. Nothing is sent from here, which is the point: the
+    /// agent hears what was removed only once the user says so.
+    pub(crate) fn tell_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(UndoDock::Removed(removal)) = self.store.read(cx).state.undo_dock(&self.key)
+        else {
+            return;
+        };
+        let note = removal_note(removal);
+        let edited = insert_note(&self.text(cx), &note);
+        self.set_text(&edited.text, edited.caret, window, cx);
+        self.focus(window, cx);
+        cx.notify();
     }
 
     fn completion_list(

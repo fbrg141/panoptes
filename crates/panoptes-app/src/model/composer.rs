@@ -136,6 +136,19 @@ pub fn insert_mention(text: &str, caret: usize, mention: &Query, path: &str) -> 
     )
 }
 
+/// Puts a note into the draft, for the user to edit and send: on its own when
+/// the field is empty, and after what was typed otherwise, so nothing typed is
+/// lost. The caret ends up after the note, where the user would carry on. This
+/// is text in a field and nothing else: no caller sends it.
+pub fn insert_note(text: &str, note: &str) -> Edited {
+    let typed = text.trim_end();
+    if typed.is_empty() {
+        return edited(note, note.len());
+    }
+    let text = format!("{typed}\n\n{note}");
+    edited(text.clone(), text.len())
+}
+
 /// Greedy subsequence score of `query` in `target`, or `None` if it does not
 /// match. Consecutive letters and letters that start a word count most.
 fn subsequence(query: &[char], target: &[char]) -> Option<f64> {
@@ -489,6 +502,7 @@ pub fn escape_key(input: EscapeInput) -> EscapeKey {
 mod tests {
     use super::*;
     use panoptes_harness::CommandKind;
+    use proptest::prelude::*;
 
     /// A menu opened from the composer (⌘M's model list) keeps Enter and
     /// Escape: they neither send the draft nor stop a run.
@@ -756,6 +770,29 @@ mod tests {
     }
 
     #[test]
+    fn a_note_joins_the_draft_without_replacing_it() {
+        let note = "I removed turn 4's changes to web/src/login.tsx.";
+        assert_eq!(
+            insert_note("", note),
+            Edited {
+                text: note.into(),
+                caret: note.len()
+            }
+        );
+        assert_eq!(insert_note("  \n", note).text, note);
+        // What was already typed stays above the note, and the caret waits at
+        // the end of the note for the rest of the explanation.
+        let joined = format!("fix the login\n\n{note}");
+        assert_eq!(
+            insert_note("fix the login\n", note),
+            Edited {
+                text: joined.clone(),
+                caret: joined.len()
+            }
+        );
+    }
+
+    #[test]
     fn restores_unsent_prompts() {
         let draft = |text: &str, mentioned: &[&str]| Draft {
             text: text.into(),
@@ -772,5 +809,28 @@ mod tests {
             restore_unsent(unsent, Some(&draft("and the tests", &["b.ts"]))),
             draft("fix the login\nand the tests", &["a.ts", "b.ts"])
         );
+    }
+
+    proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+
+        /// A note never replaces a draft and never changes it: whatever was
+        /// typed is still there, the note follows it, and the caret sits after
+        /// the note so the user can carry on writing.
+        #[test]
+        fn a_note_keeps_the_draft_it_joins(
+            typed in "[a-z\n ]{0,40}",
+            note in "[A-Za-z0-9 .']{1,60}",
+        ) {
+            let edited = insert_note(&typed, &note);
+            prop_assert_eq!(edited.caret, edited.text.len());
+            prop_assert!(edited.text.ends_with(&note));
+            let kept = typed.trim_end();
+            if kept.is_empty() {
+                prop_assert_eq!(edited.text, note.clone());
+            } else {
+                prop_assert!(edited.text.starts_with(kept), "{}", edited.text);
+            }
+        }
     }
 }

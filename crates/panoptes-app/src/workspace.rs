@@ -30,8 +30,8 @@ use crate::views::review::ReviewPane;
 use crate::views::settings::Settings;
 use crate::views::shortcuts::{
     self as keys, AddProject, CloseWindow, JumpToLatest, NewLane as NewLaneAction, NewLaneSession,
-    OpenLabs, Search, Shortcuts, ShowShortcuts, SplitHorizontal, SplitVertical, ToggleReview,
-    ZoomIn, ZoomOut, ZoomReset,
+    OpenLabs, RestoreUndo, Search, Shortcuts, ShowShortcuts, SplitHorizontal, SplitVertical,
+    ToggleReview, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::views::sidebar::{Sidebar, SidebarEvent};
 use crate::views::startup;
@@ -741,6 +741,16 @@ impl Render for Workspace {
                     .and_then(|leaf| leaf.session_key.clone());
                 if let Some(pane) = key.and_then(|key| this.panes.get(&key)) {
                     pane.update(cx, |pane, cx| pane.scroll_to_end(cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &RestoreUndo, window, cx| {
+                let ui = this.ui.read(cx);
+                let key = ui
+                    .layout
+                    .find(&ui.focused_pane)
+                    .and_then(|leaf| leaf.session_key.clone());
+                if let Some(pane) = key.and_then(|key| this.panes.get(&key)) {
+                    pane.update(cx, |pane, cx| pane.restore_undo_key(window, cx));
                 }
             }))
             .on_action(move |_: &ZoomIn, window, cx| {

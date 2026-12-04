@@ -30,6 +30,7 @@ pub fn shortcut_groups() -> Vec<ShortcutGroup> {
                 entry("Split pane vertically (side by side)", &["⌘/Ctrl", "D"]),
                 entry("Split pane horizontally (stacked)", &["⌘/Ctrl", "⇧", "D"]),
                 entry("Review changes in current lane", &["Ctrl", "⇧", "R"]),
+                entry("Put back the turn just undone", &["⌘", "Z"]),
                 entry("Keyboard shortcuts", &["⌘", "/"]),
                 entry("Feature flags (Labs)", &["⌘", "K"]),
             ],
@@ -128,6 +129,18 @@ mod tests {
         let entry = &found[0].entries[0];
         assert_eq!(entry.label, "Feature flags (Labs)");
         assert_eq!(entry.keys, &["⌘", "K"]);
+    }
+
+    /// ⌘Z puts the turn just undone back (`cmd-z` in `views/shortcuts.rs`,
+    /// taken by the composer while it holds no draft). This pins the cheatsheet
+    /// entry; change both together.
+    #[test]
+    fn the_last_undo_is_a_keyboard_shortcut_away() {
+        let found = filter_shortcuts(shortcut_groups(), "undone");
+        assert_eq!(found.len(), 1);
+        let entry = &found[0].entries[0];
+        assert_eq!(entry.label, "Put back the turn just undone");
+        assert_eq!(entry.keys, &["⌘", "Z"]);
     }
 
     /// The composer offers the model menu on ⌘M (`cmd-m` in

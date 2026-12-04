@@ -1,5 +1,6 @@
 //! The undo offer and its dock: which prompt turns can have their work
-//! removed, what removing one would do, and what the dock says while it waits.
+//! removed, what removing one would do, what the dock says while it waits and
+//! after it did, and what ⌘Z and "Tell the agent" make of what it did.
 //!
 //! Every claim here is one the service can back. Counts that no snapshot
 //! proves stay unknown rather than zero, and "your edits" appears only for a
@@ -265,8 +266,8 @@ pub fn turn_ranges(turns: &[u32]) -> String {
         .join(", ")
 }
 
-/// What an undo just did. The paths stay here, in the app, for the note U5
-/// offers; the event log records counts and never a path.
+/// What an undo just did. The paths stay here, in the app, for the note the
+/// dock offers; the event log records counts and never a path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndoRemoval {
     pub turn: u32,
@@ -284,6 +285,101 @@ impl UndoRemoval {
     }
 }
 
+/// How many paths the note names before it counts the rest. A note is something
+/// the user edits and sends, not a file list.
+const NOTE_PATHS: usize = 3;
+
+/// The note "Tell the agent" puts in the message field: what the removal wrote
+/// back, in the words the user would use. It is text in the field, for the user
+/// to edit and send; nothing here sends it, and the event log never sees it.
+pub fn removal_note(removal: &UndoRemoval) -> String {
+    let paths = removal_paths(removal);
+    let turn = removal.turn;
+    if paths.is_empty() {
+        return format!("I removed turn {turn}'s changes.");
+    }
+    format!(
+        "I removed turn {turn}'s changes to {}.",
+        named_paths(&paths)
+    )
+}
+
+/// Every path the removal wrote, named with its repository: two projects can
+/// hold a file of the same name, and the agent reads the note without the
+/// window's context.
+fn removal_paths(removal: &UndoRemoval) -> Vec<String> {
+    removal
+        .worktrees
+        .iter()
+        .flat_map(|worktree| {
+            worktree.paths.iter().map(|path| {
+                if worktree.project_name.is_empty() {
+                    path.clone()
+                } else {
+                    format!("{}/{path}", worktree.project_name)
+                }
+            })
+        })
+        .collect()
+}
+
+/// The first few paths, then how many the note leaves out.
+fn named_paths(paths: &[String]) -> String {
+    let shown = &paths[..paths.len().min(NOTE_PATHS)];
+    let left = paths.len() - shown.len();
+    let named = shown.join(", ");
+    if left == 0 {
+        named
+    } else {
+        format!("{named} and {}", plural(left, "more file", "more files"))
+    }
+}
+
+/// Which undo a ⌘Z takes back: the id of the newest record of the session's
+/// lane that is still applied, which is the record a restore names. The turns
+/// carry their undo records as the store holds them, so a window that reloads
+/// targets the same undo it would have before.
+///
+/// A restored record is never the target: once the newest undo is back, ⌘Z has
+/// nothing to take back. It does not walk down the session's earlier undos.
+pub fn undo_target(turns: &[TurnSummary]) -> Option<i64> {
+    let newest = turns
+        .iter()
+        .filter_map(|turn| turn.undo.as_ref())
+        .max_by_key(|undo| undo.id)?;
+    (newest.state == UndoState::Applied).then_some(newest.id)
+}
+
+/// What ⌘Z does in the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreKey {
+    /// Take back the newest undo.
+    Restore,
+    /// The draft field's own edit history owns the key.
+    PassOn,
+}
+
+/// What ⌘Z depends on. Named fields rather than two positional arguments, so
+/// no caller can pass the focus where an emptiness goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestoreInput {
+    /// The draft field has the focus.
+    pub field_focused: bool,
+    /// The draft holds neither text nor attachments.
+    pub empty: bool,
+}
+
+/// ⌘Z is the app's while there is no draft to undo: the field is not focused,
+/// or it is empty. A field holding a draft keeps its own edit history, which is
+/// what ⌘Z means while writing.
+pub fn restore_key(input: RestoreInput) -> RestoreKey {
+    if input.field_focused && !input.empty {
+        RestoreKey::PassOn
+    } else {
+        RestoreKey::Restore
+    }
+}
+
 /// The dock above the composer. It is not a modal: the transcript and the
 /// field stay usable while it waits, and Escape closes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,8 +392,8 @@ pub enum UndoDock {
     Removing { turn: u32 },
     /// The removal did not happen, and why.
     Refused { turn: u32, message: String },
-    /// The turn's work is out. The turn says so itself now, and the dock
-    /// keeps the record a restore takes.
+    /// The turn's work is out. The turn says so itself now, and the dock keeps
+    /// the record ⌘Z and [Restore] take until the next prompt is sent.
     Removed(UndoRemoval),
 }
 
@@ -309,7 +405,12 @@ impl UndoDock {
             Self::Removing { turn } => format!("Remove turn {turn} · removing its changes"),
             Self::Offer(offer) => offer.label(),
             Self::Refused { turn, message } => format!("Turn {turn} is still there · {message}"),
-            Self::Removed(removal) => format!("Turn {} removed", removal.turn),
+            // The two ways to answer a removal are named where it is reported,
+            // so the dock teaches them without a menu.
+            Self::Removed(removal) => format!(
+                "Turn {} removed · \u{2318}Z restore · Tell the agent",
+                removal.turn
+            ),
         }
     }
 
@@ -327,9 +428,11 @@ impl UndoDock {
     }
 
     /// Whether Escape can close it. A removal already being written cannot be
-    /// called back, so its dock stays until the answer arrives.
+    /// called back, so its dock stays until the answer arrives; and the dock of
+    /// a finished removal stays until the next prompt is actually sent, which
+    /// is when the message it speaks about existed.
     pub fn cancelable(&self) -> bool {
-        !matches!(self, Self::Removing { .. })
+        !matches!(self, Self::Removing { .. } | Self::Removed(_))
     }
 }
 
@@ -644,17 +747,145 @@ mod tests {
             "Turn 4 is still there · This lane's session is running"
         );
 
-        let removed = UndoDock::Removed(UndoRemoval {
-            turn: 4,
-            undo_id: 11,
-            worktrees: vec![UndoWorktreeChange {
-                project_id: 1,
-                project_name: "web".into(),
-                files: 1,
-                paths: vec!["web/src/login.tsx".into()],
-            }],
+        let removed = UndoDock::Removed(removal(4, 11, vec![("web", "src/login.tsx")]));
+        assert_eq!(
+            removed.label(),
+            "Turn 4 removed · \u{2318}Z restore · Tell the agent"
+        );
+        // The dock of a finished removal waits for the next prompt, which is
+        // the one it would have been told about.
+        assert!(!removed.cancelable());
+    }
+
+    /// A removal that wrote the given paths, worktree by worktree.
+    fn removal(turn: u32, undo_id: i64, paths: Vec<(&str, &str)>) -> UndoRemoval {
+        let mut worktrees: Vec<UndoWorktreeChange> = Vec::new();
+        for (project, path) in paths {
+            match worktrees
+                .iter_mut()
+                .find(|worktree| worktree.project_name == project)
+            {
+                Some(worktree) => worktree.paths.push(path.into()),
+                None => worktrees.push(UndoWorktreeChange {
+                    project_id: worktrees.len() as i64 + 1,
+                    project_name: project.into(),
+                    files: 1,
+                    paths: vec![path.into()],
+                }),
+            }
+        }
+        for worktree in &mut worktrees {
+            worktree.files = worktree.paths.len() as u64;
+        }
+        UndoRemoval {
+            turn,
+            undo_id,
+            worktrees,
+        }
+    }
+
+    #[test]
+    fn the_note_names_what_the_removal_took_out() {
+        assert_eq!(
+            removal_note(&removal(4, 11, vec![("web", "src/login.tsx")])),
+            "I removed turn 4's changes to web/src/login.tsx."
+        );
+        // Two repositories stay apart, so a file of the same name is not
+        // mistaken for one path.
+        assert_eq!(
+            removal_note(&removal(
+                7,
+                12,
+                vec![("web", "src/a.ts"), ("api", "src/a.ts")]
+            )),
+            "I removed turn 7's changes to web/src/a.ts, api/src/a.ts."
+        );
+        // A note is not a file list: it names three paths and counts the rest.
+        assert_eq!(
+            removal_note(&removal(
+                4,
+                11,
+                vec![
+                    ("web", "a.ts"),
+                    ("web", "b.ts"),
+                    ("web", "c.ts"),
+                    ("web", "d.ts"),
+                    ("web", "e.ts"),
+                ]
+            )),
+            "I removed turn 4's changes to web/a.ts, web/b.ts, web/c.ts and 2 more files."
+        );
+        assert_eq!(
+            removal_note(&removal(
+                4,
+                11,
+                vec![
+                    ("web", "a.ts"),
+                    ("web", "b.ts"),
+                    ("web", "c.ts"),
+                    ("web", "d.ts")
+                ]
+            )),
+            "I removed turn 4's changes to web/a.ts, web/b.ts, web/c.ts and 1 more file."
+        );
+        // A removal that wrote no path is still a turn to report.
+        assert_eq!(
+            removal_note(&removal(4, 11, Vec::new())),
+            "I removed turn 4's changes."
+        );
+    }
+
+    /// A turn summary carrying `undo`, or none.
+    fn with_undo(turn: u32, undo: Option<(i64, UndoState)>) -> TurnSummary {
+        let mut summary = summary(turn, Some(1), None);
+        summary.undo = undo.map(|(id, state)| TurnUndoSummary {
+            state,
+            ..applied(id)
         });
-        assert_eq!(removed.label(), "Turn 4 removed");
+        summary
+    }
+
+    #[test]
+    fn the_key_restores_the_newest_undo_still_applied() {
+        // A lane with no undo record has nothing to take back.
+        assert_eq!(undo_target(&[with_undo(1, None), with_undo(2, None)]), None);
+
+        let undone = [
+            with_undo(1, None),
+            with_undo(2, Some((11, UndoState::Applied))),
+            with_undo(3, Some((12, UndoState::Applied))),
+        ];
+        assert_eq!(undo_target(&undone), Some(12), "the newest undo");
+
+        // The newest record restored leaves nothing to take back: the key does
+        // not walk down to the older undo.
+        let restored = [
+            with_undo(2, Some((11, UndoState::Applied))),
+            with_undo(3, Some((12, UndoState::Restored))),
+        ];
+        assert_eq!(undo_target(&restored), None);
+
+        // A turn undone twice reports the record in force, so the key targets
+        // the group that is out now, never the one already put back.
+        let again = [with_undo(2, Some((13, UndoState::Applied)))];
+        assert_eq!(undo_target(&again), Some(13));
+    }
+
+    #[test]
+    fn the_key_is_the_apps_only_while_there_is_no_draft_to_undo() {
+        let key = |field_focused, empty| {
+            restore_key(RestoreInput {
+                field_focused,
+                empty,
+            })
+        };
+        // A draft being written keeps its own edit history.
+        assert_eq!(key(true, false), RestoreKey::PassOn);
+        // An empty field has no typing to undo.
+        assert_eq!(key(true, true), RestoreKey::Restore);
+        // A field that does not have the focus is not what ⌘Z is about.
+        assert_eq!(key(false, false), RestoreKey::Restore);
+        assert_eq!(key(false, true), RestoreKey::Restore);
     }
 
     proptest! {
@@ -725,6 +956,75 @@ mod tests {
                 }
             }
             prop_assert_eq!(named, sorted);
+        }
+
+        /// Whatever the lane recorded, ⌘Z targets exactly the newest record and
+        /// only while it is applied: never an older undo, never a restored one.
+        #[test]
+        fn the_key_targets_the_newest_record_in_force(
+            records in prop::sample::subsequence((1i64..40).collect::<Vec<_>>(), 0..8).prop_flat_map(|ids| {
+                let count = ids.len();
+                prop::collection::vec(any::<bool>(), count).prop_map(move |applied| {
+                    ids.iter().copied().zip(applied).collect::<Vec<_>>()
+                })
+            }),
+        ) {
+            let turns: Vec<TurnSummary> = records
+                .iter()
+                .enumerate()
+                .map(|(index, (id, applied))| {
+                    let state = if *applied { UndoState::Applied } else { UndoState::Restored };
+                    with_undo(index as u32 + 1, Some((*id, state)))
+                })
+                .collect();
+            let newest = records.iter().max_by_key(|(id, _)| *id);
+            let expected = newest.filter(|(_, applied)| *applied).map(|(id, _)| *id);
+            let target = undo_target(&turns);
+            prop_assert_eq!(target, expected);
+            if let Some(target) = target {
+                let record = records.iter().find(|(id, _)| *id == target).unwrap();
+                prop_assert!(record.1, "a restored record is never the target");
+                prop_assert!(records.iter().all(|(id, _)| *id <= target));
+            }
+        }
+
+        /// The note names the first paths the removal wrote, with their
+        /// repository, and counts the rest: it can be read as what happened.
+        #[test]
+        fn the_note_names_what_it_reports(
+            paths in prop::collection::vec("[a-z]{1,5}\\.ts", 0..7),
+        ) {
+            let removal = removal(
+                4,
+                11,
+                paths.iter().map(|path| ("web", path.as_str())).collect(),
+            );
+            let note = removal_note(&removal);
+            prop_assert!(note.starts_with("I removed turn 4's changes"));
+            let named = paths.len().min(NOTE_PATHS);
+            for path in paths.iter().take(named) {
+                prop_assert!(note.contains(&format!("web/{path}")), "{note}");
+            }
+            // Only the named paths are in it; the rest are counted.
+            prop_assert_eq!(note.matches("web/").count(), named, "{}", note);
+            let left = paths.len() - named;
+            if left == 0 {
+                prop_assert!(!note.contains("more file"), "{note}");
+            } else {
+                let counted = plural(left, "more file", "more files");
+                prop_assert!(note.contains(&format!("and {counted}")), "{note}");
+            }
+            prop_assert!(note.ends_with('.'));
+        }
+
+        /// ⌘Z belongs to the field exactly while a draft is being written.
+        #[test]
+        fn the_key_belongs_to_the_field_only_with_a_draft(focused in any::<bool>(), empty in any::<bool>()) {
+            let key = restore_key(RestoreInput {
+                field_focused: focused,
+                empty,
+            });
+            prop_assert_eq!(key == RestoreKey::PassOn, focused && !empty);
         }
     }
 }

@@ -1,9 +1,12 @@
-//! The undo dock above the composer: what removing a turn would do, or what
-//! it did, and the one action that answers it.
+//! The undo dock above the composer: what removing a turn would do, and what
+//! it did together with the two answers a removal has, ⌘Z to put the turn back
+//! and a note to tell the agent.
 //!
 //! It is not a modal. The transcript and the field stay usable while it waits,
 //! Enter answers the offer and Escape closes it, and a removal that would
-//! conflict shows the files instead of a button that writes nothing.
+//! conflict shows the files instead of a button that writes nothing. The dock
+//! of a finished removal waits for the next prompt to be sent, which is the
+//! message the removal was made for.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -14,8 +17,18 @@ use crate::store::AppStore;
 use crate::theme::Palette;
 use crate::zoom::px;
 
+/// Puts the dock's note in the message field, for the user to edit and send.
+/// The dock is a view of the state, so it asks the view that owns the field.
+pub type OnTellAgent = Box<dyn Fn(&mut Window, &mut App)>;
+
 /// The dock for a session's undo state.
-pub fn dock_view(dock: &UndoDock, store: &Entity<AppStore>, key: &str, p: &Palette) -> AnyElement {
+pub fn dock_view(
+    dock: &UndoDock,
+    store: &Entity<AppStore>,
+    key: &str,
+    tell_agent: OnTellAgent,
+    p: &Palette,
+) -> AnyElement {
     let label = dock.label();
     let mut actions = div().flex().flex_none().items_center().gap(px(6.));
     match dock {
@@ -83,10 +96,10 @@ pub fn dock_view(dock: &UndoDock, store: &Entity<AppStore>, key: &str, p: &Palet
             );
         }
         UndoDock::Removed(removal) => {
-            let (dismiss_store, restore_store) = (store.clone(), store.clone());
-            let dismiss_key = key.to_string();
+            let restore_store = store.clone();
             let restore_key = key.to_string();
             let undo_id = removal.undo_id;
+            let turn = removal.turn;
             actions = actions
                 .child(
                     Button::new("undo-restore")
@@ -94,6 +107,7 @@ pub fn dock_view(dock: &UndoDock, store: &Entity<AppStore>, key: &str, p: &Palet
                         .small()
                         .icon("rotate-ccw")
                         .label("Restore")
+                        .tooltip(format!("Put turn {turn} back (\u{2318}Z)"))
                         .on_click(move |_, _, cx| {
                             let key = restore_key.clone();
                             restore_store
@@ -101,14 +115,15 @@ pub fn dock_view(dock: &UndoDock, store: &Entity<AppStore>, key: &str, p: &Palet
                         }),
                 )
                 .child(
-                    Button::new("undo-dismiss")
+                    Button::new("undo-tell")
                         .ghost()
                         .small()
-                        .label("Dismiss")
-                        .on_click(move |_, _, cx| {
-                            let key = dismiss_key.clone();
-                            dismiss_store.update(cx, |store, cx| store.cancel_undo(key, cx));
-                        }),
+                        .icon("message-square")
+                        .label("Tell the agent")
+                        .tooltip(
+                            "Put a note about the removal in the message field, to edit and send",
+                        )
+                        .on_click(move |_, window, cx| tell_agent(window, cx)),
                 );
         }
     }
