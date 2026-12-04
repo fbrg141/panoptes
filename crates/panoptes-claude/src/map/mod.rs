@@ -15,4 +15,6 @@ pub use history::{history, rows};
 pub use live::EventMapper;
 
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod tests;
