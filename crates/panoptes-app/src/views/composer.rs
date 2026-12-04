@@ -27,11 +27,13 @@ use crate::model::composer::{
 use crate::model::picker::{
     chip_model_groups, session_thinking_groups, short_model_id, shortcut_model_groups,
 };
+use crate::model::undo::UndoDock;
 use crate::model::usage::{session_usage_detail, session_usage_label, sum_usage};
 use crate::store::{AppStore, Draft};
 use crate::theme::{Palette, PaletteExt as _};
 use crate::ui::{Overlay, Ui};
 use crate::views::picker::{Picker, PickerEvent, PickerState};
+use crate::views::undo::dock_view;
 use crate::zoom::px;
 
 /// Mentions offered at once; typing narrows them.
@@ -620,6 +622,7 @@ impl Render for Composer {
         let picked = self.picked.min(rows.saturating_sub(1));
 
         let state = &self.store.read(cx).state;
+        let dock = state.undo_dock(&self.key).cloned();
         let conversation = state.conversations.get(&self.key);
         let busy = conversation.is_some_and(|c| c.busy);
         let sending = state.sending.contains(&self.key);
@@ -688,6 +691,12 @@ impl Render for Composer {
             .bg(p.surface)
             .capture_action(move |action: &Enter, window, cx| {
                 let _ = on_enter.update(cx, |this, cx| {
+                    // The dock is waiting for a yes: Enter answers it rather
+                    // than sending the draft that sits under it.
+                    if this.confirm_dock(cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     let focused = this.field_focused(window, cx);
                     let keys = EnterInput {
                         field_focused: focused,
@@ -757,6 +766,12 @@ impl Render for Composer {
             })
             .capture_action(move |_: &Escape, window, cx| {
                 let _ = on_escape.update(cx, |this, cx| {
+                    // Escape closes the dock before it closes a list or stops
+                    // the run.
+                    if this.cancel_dock(cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     match escape_key(EscapeInput {
                         field_focused: this.field_focused(window, cx),
                         list_rows: rows,
@@ -989,11 +1004,55 @@ impl Render for Composer {
                         let _ = send.update(cx, |this, cx| this.submit(false, window, cx));
                     })
             });
-        frame.child(toolbar)
+        // The dock sits above the field, in the same column, so the removal
+        // it offers is read next to the message it would be followed by.
+        div()
+            .w_full()
+            .children(
+                dock.as_ref()
+                    .map(|dock| dock_view(dock, &self.store, &self.key, &p)),
+            )
+            .child(frame.child(toolbar))
+            .into_any_element()
     }
 }
 
 impl Composer {
+    /// Answers the dock's offer with a yes. False when there is no offer to
+    /// answer, so Enter falls through to the field.
+    fn confirm_dock(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self
+            .store
+            .read(cx)
+            .state
+            .undo_dock(&self.key)
+            .is_some_and(UndoDock::can_remove)
+        {
+            return false;
+        }
+        let key = self.key.clone();
+        self.store
+            .update(cx, |store, cx| store.confirm_undo(key, cx));
+        true
+    }
+
+    /// Closes the dock, unless the removal it shows is already being written.
+    fn cancel_dock(&mut self, cx: &mut Context<Self>) -> bool {
+        let cancelable = self
+            .store
+            .read(cx)
+            .state
+            .undo_dock(&self.key)
+            .is_some_and(UndoDock::cancelable);
+        if !cancelable {
+            return false;
+        }
+        let key = self.key.clone();
+        self.store
+            .update(cx, |store, cx| store.cancel_undo(key, cx));
+        true
+    }
+
     fn completion_list(
         &self,
         completion: Completion,

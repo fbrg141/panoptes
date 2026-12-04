@@ -15,5 +15,6 @@ pub mod sidebar;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod turns;
+pub mod undo;
 pub mod usage;
 pub mod worktrees;

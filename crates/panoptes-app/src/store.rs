@@ -32,6 +32,7 @@ use crate::model::notify;
 use crate::model::review::{HunkRequest, ReviewFileId, ReviewState};
 use crate::model::sidebar::Folders;
 use crate::model::turns::TurnCheckpoints;
+use crate::model::undo::{self, TurnUndo, UndoDock, UndoOffer, UndoRemoval};
 
 /// What a composer holds: its text, attachments and picked mentions.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -98,6 +99,9 @@ pub struct State {
     /// Which lane turn opened each prompt, keyed by session: what a
     /// transcript turn names its checkpoint by.
     pub turns: HashMap<String, TurnCheckpoints>,
+    /// The undo dock of each session: what removing a turn would do, while it
+    /// waits for a yes, and what it did.
+    pub undo_docks: HashMap<String, UndoDock>,
     /// A failed first open, shown in its pane instead of loading forever.
     pub open_errors: HashMap<String, String>,
     /// Each open session's status, as the backend reports it.
@@ -119,6 +123,9 @@ pub struct State {
     /// a history request. A history reply is only applied if nothing newer
     /// happened while it was on its way.
     epochs: HashMap<String, u64>,
+    /// Counts each session's undo requests, so an answer to an older one
+    /// never replaces a newer dock.
+    undo_epochs: HashMap<String, u64>,
 }
 
 impl Default for State {
@@ -135,6 +142,7 @@ impl Default for State {
             previews: HashSet::new(),
             reviews: HashMap::new(),
             turns: HashMap::new(),
+            undo_docks: HashMap::new(),
             open_errors: HashMap::new(),
             statuses: HashMap::new(),
             sending: HashSet::new(),
@@ -155,6 +163,7 @@ impl Default for State {
             list_errors: Vec::new(),
             error: None,
             epochs: HashMap::new(),
+            undo_epochs: HashMap::new(),
         }
     }
 }
@@ -204,6 +213,63 @@ impl State {
         }
     }
 
+    /// What a transcript turn offers for its checkpoint, when the flag lets
+    /// it act: the hover action, the dimmed undone line, or nothing.
+    pub fn turn_undo(&self, key: &str, message_id: &str) -> Option<TurnUndo> {
+        let summary = self.turns.get(key).and_then(|turns| turns.turn(message_id));
+        undo::turn_undo(self.feature(Feature::TurnUndo), self.status(key), summary)
+    }
+
+    /// The undo dock a session shows, when the flag lets it show one. A flag
+    /// switched off hides the dock even before its state is dropped, so the
+    /// transcript is what it was before undo existed.
+    pub fn undo_dock(&self, key: &str) -> Option<&UndoDock> {
+        if !self.feature(Feature::TurnUndo) {
+            return None;
+        }
+        self.undo_docks.get(key)
+    }
+
+    /// Opens the dock on a turn whose removal is being read, and answers the
+    /// generation that read belongs to.
+    pub fn begin_undo(&mut self, key: &str, turn: u32) -> u64 {
+        let next = self.undo_epochs.get(key).copied().unwrap_or(0) + 1;
+        self.undo_epochs.insert(key.to_string(), next);
+        self.undo_docks
+            .insert(key.to_string(), UndoDock::Reading { turn });
+        next
+    }
+
+    /// Takes the answer to an undo request if it still speaks for the dock.
+    /// A dock closed, restarted or replaced meanwhile drops it.
+    pub fn apply_undo(&mut self, key: &str, generation: u64, dock: UndoDock) -> bool {
+        if self.undo_epochs.get(key) != Some(&generation) || !self.undo_docks.contains_key(key) {
+            return false;
+        }
+        self.undo_docks.insert(key.to_string(), dock);
+        true
+    }
+
+    /// The dock of a session, as the offer it is waiting on, if it is.
+    pub fn undo_offer(&self, key: &str) -> Option<&UndoOffer> {
+        self.undo_dock(key)?.offer()
+    }
+
+    /// Closes the dock; answers still in flight are dropped.
+    pub fn cancel_undo(&mut self, key: &str) {
+        self.undo_docks.remove(key);
+    }
+
+    /// Drops every undo offer, dock and checkpoint read: what a flag that was
+    /// switched off may no longer show. The records themselves stay readable
+    /// in the service, which is what a later run reads them with.
+    pub fn forget_undo_ui(&mut self) {
+        self.undo_docks.clear();
+        for turns in self.turns.values_mut() {
+            turns.clear();
+        }
+    }
+
     fn bump(&mut self, key: &str) -> u64 {
         let next = self.epochs.get(key).copied().unwrap_or(0) + 1;
         self.epochs.insert(key.to_string(), next);
@@ -237,6 +303,8 @@ impl State {
         self.reviews
             .retain(|id, _| self.lanes.iter().any(|lane| &lane.id == id));
         self.turns
+            .retain(|key, _| self.sessions.iter().any(|session| &session.key == key));
+        self.undo_docks
             .retain(|key, _| self.sessions.iter().any(|session| &session.key == key));
     }
 
@@ -275,6 +343,8 @@ impl State {
     pub fn forget(&mut self, key: &str) {
         self.conversations.remove(key);
         self.turns.remove(key);
+        self.undo_docks.remove(key);
+        self.undo_epochs.remove(key);
         self.unguarded_tools.remove(key);
         self.previews.remove(key);
         self.open_errors.remove(key);
@@ -657,6 +727,118 @@ impl AppStore {
                 cx.notify();
             }
         })
+    }
+
+    /// Asks what removing `turn` would do and opens it in the dock above the
+    /// composer. Nothing is written: the answer is the offer, and the user
+    /// answers it there.
+    pub fn preview_undo(&mut self, key: String, turn: u32, cx: &mut Context<Self>) {
+        if !self.state.feature(Feature::TurnUndo) {
+            return;
+        }
+        let generation = self.state.begin_undo(&key, turn);
+        cx.notify();
+        let call_key = key.clone();
+        let preview = self.backend.run("previewUndo", move |service| async move {
+            service.preview_undo(&call_key, turn).await
+        });
+        self.spawn(cx, preview, move |this, result, _| {
+            let dock = match result {
+                Ok(preview) => UndoDock::Offer(UndoOffer::from_preview(&preview)),
+                Err(error) => UndoDock::Refused {
+                    turn,
+                    message: error.message,
+                },
+            };
+            this.state.apply_undo(&key, generation, dock);
+        })
+        .detach();
+    }
+
+    /// Removes the turn the dock offers. The write is the service's; the dock
+    /// only shows what it did.
+    pub fn confirm_undo(&mut self, key: String, cx: &mut Context<Self>) {
+        let Some(turn) = self
+            .state
+            .undo_offer(&key)
+            .filter(|offer| offer.can_remove())
+            .map(|offer| offer.turn)
+        else {
+            return;
+        };
+        let generation = self.state.begin_undo(&key, turn);
+        self.state
+            .apply_undo(&key, generation, UndoDock::Removing { turn });
+        cx.notify();
+        let call_key = key.clone();
+        let undo = self.backend.run("undoTurn", move |service| async move {
+            service.undo_turn(&call_key, turn).await
+        });
+        self.spawn(cx, undo, move |this, result, cx| match result {
+            Ok(outcome) => {
+                this.state.apply_undo(
+                    &key,
+                    generation,
+                    UndoDock::Removed(UndoRemoval::from_outcome(outcome)),
+                );
+                // The worktrees moved on disk, and the lane's turns now carry
+                // the record that says the turn is undone.
+                this.refresh_after_undo(&key, cx);
+            }
+            Err(error) => {
+                this.state.apply_undo(
+                    &key,
+                    generation,
+                    UndoDock::Refused {
+                        turn,
+                        message: error.message,
+                    },
+                );
+            }
+        })
+        .detach();
+    }
+
+    /// Closes the dock without touching the worktree.
+    pub fn cancel_undo(&mut self, key: String, cx: &mut Context<Self>) {
+        self.state.cancel_undo(&key);
+        cx.notify();
+    }
+
+    /// Puts back what the undo `id` removed, keeping everything written since.
+    pub fn restore_undo(&mut self, key: String, id: i64, cx: &mut Context<Self>) {
+        cx.notify();
+        // The click shows at once; the answer either refreshes the lane or
+        // puts its reason in the error banner, as every other refusal does.
+        self.state.cancel_undo(&key);
+        let restore = self.backend.run("restoreUndo", move |service| async move {
+            service.restore_undo(id).await
+        });
+        self.spawn(cx, restore, move |this, result, cx| match result {
+            Ok(()) => this.refresh_after_undo(&key, cx),
+            Err(error) => this.fail(error, cx),
+        })
+        .detach();
+    }
+
+    /// The worktrees moved: the lane's turns, the listing and the review on
+    /// screen are read again.
+    fn refresh_after_undo(&mut self, key: &str, cx: &mut Context<Self>) {
+        let lane_id = self
+            .state
+            .sessions
+            .iter()
+            .find(|session| session.key == key)
+            .and_then(|session| session.lane_id);
+        let review = lane_id.filter(|lane_id| {
+            self.state
+                .reviews
+                .get(lane_id)
+                .is_some_and(|review| review.visible)
+        });
+        let mut effects = vec![Effect::Refresh, Effect::RefreshTurns(key.to_string())];
+        effects.extend(review.map(Effect::RefreshReview));
+        self.run_effects(effects, cx);
     }
 
     pub fn on_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
@@ -1326,6 +1508,11 @@ impl AppStore {
         self.spawn(cx, work, |this, result, cx| match result {
             Ok(features) => {
                 this.state.features = features;
+                // A step switched off mid-session leaves nothing of its
+                // offers, docks or checkpoint reads on screen.
+                if !this.state.feature(Feature::TurnUndo) {
+                    this.state.forget_undo_ui();
+                }
                 true
             }
             Err(error) => {
@@ -1863,6 +2050,44 @@ mod tests {
         }
     }
 
+    /// A settled turn as the lane reports it, with `files` counted in one
+    /// worktree and the undo record it carries.
+    fn turn_summary(
+        turn: u32,
+        files: Option<u64>,
+        undo: Option<panoptes_core::service::TurnUndoSummary>,
+    ) -> panoptes_core::service::TurnSummary {
+        panoptes_core::service::TurnSummary {
+            lane_id: 7,
+            turn,
+            message_id: Some(format!("u{turn}")),
+            prompt_label: format!("prompt {turn}"),
+            outcome: Some(panoptes_core::store::TurnOutcome::Done),
+            started_at: 0,
+            settled_at: Some(1),
+            worktrees: vec![panoptes_core::service::TurnWorktreeSummary {
+                project_id: 1,
+                project_name: "web".into(),
+                boundary: panoptes_core::store::Boundary::Exact,
+                human_edits_before: false,
+                files_changed: files,
+                added: files,
+                removed: Some(0),
+                available: files.is_some(),
+            }],
+            undo,
+        }
+    }
+
+    fn undo_flag(enabled: bool) -> FeatureFlag {
+        FeatureFlag {
+            name: Feature::TurnUndo.name(),
+            label: Feature::TurnUndo.label(),
+            detail: Feature::TurnUndo.detail(),
+            enabled,
+        }
+    }
+
     fn event(key: &str, event: HarnessEvent) -> SessionEvent {
         SessionEvent {
             key: key.into(),
@@ -1948,10 +2173,75 @@ mod tests {
         let mut state = State::default();
         state.adopt_opened(opened("k", Vec::new()), None);
         state.turns.insert("k".into(), TurnCheckpoints::default());
+        state
+            .undo_docks
+            .insert("k".into(), UndoDock::Reading { turn: 4 });
         state.forget("k");
         assert!(state.active_key.is_none());
         assert!(state.conversations.is_empty());
         assert!(state.turns.is_empty());
+        assert!(state.undo_docks.is_empty());
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_transcript_offers_undo_only_while_its_flag_is_on() {
+        let mut state = State::default();
+        let mut track = TurnCheckpoints::default();
+        let generation = track.begin_refresh();
+        assert!(track.apply_refresh(generation, &[turn_summary(4, Some(2), None)]));
+        state.turns.insert("k".into(), track);
+
+        // Off, the transcript is what it was before undo existed.
+        assert_eq!(state.turn_undo("k", "u4"), None);
+        assert_eq!(state.undo_dock("k"), None);
+
+        state.features = vec![undo_flag(true)];
+        assert_eq!(
+            state.turn_undo("k", "u4"),
+            Some(TurnUndo::Offer { turn: 4 })
+        );
+        state.statuses.insert("k".into(), SessionStatus::Running);
+        assert_eq!(state.turn_undo("k", "u4"), None, "a run is going");
+    }
+
+    #[::core::prelude::v1::test]
+    fn an_undo_answer_only_lands_on_the_dock_that_asked_for_it() {
+        let mut state = State {
+            features: vec![undo_flag(true)],
+            ..State::default()
+        };
+        let first = state.begin_undo("k", 4);
+        assert_eq!(state.undo_dock("k"), Some(&UndoDock::Reading { turn: 4 }));
+        let second = state.begin_undo("k", 5);
+        // The answer to the first request describes a dock nobody sees now.
+        assert!(!state.apply_undo("k", first, UndoDock::Removing { turn: 4 }));
+        assert!(state.apply_undo("k", second, UndoDock::Removing { turn: 5 }));
+
+        // A dock closed by the user drops what is still in flight.
+        state.cancel_undo("k");
+        assert!(state.undo_dock("k").is_none());
+        assert!(!state.apply_undo("k", second, UndoDock::Removing { turn: 5 }));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_switched_off_flag_drops_every_offer_dock_and_checkpoint() {
+        let mut state = State {
+            features: vec![undo_flag(true)],
+            ..State::default()
+        };
+        let mut track = TurnCheckpoints::default();
+        let generation = track.begin_refresh();
+        assert!(track.apply_refresh(generation, &[turn_summary(4, Some(2), None)]));
+        state.turns.insert("k".into(), track);
+        let generation = state.begin_undo("k", 4);
+        assert!(state.apply_undo("k", generation, UndoDock::Removing { turn: 4 }));
+
+        state.features = vec![undo_flag(false)];
+        state.forget_undo_ui();
+
+        assert!(state.undo_dock("k").is_none());
+        assert!(state.turns["k"].turn("u4").is_none());
+        assert_eq!(state.turn_undo("k", "u4"), None);
     }
 
     #[::core::prelude::v1::test]

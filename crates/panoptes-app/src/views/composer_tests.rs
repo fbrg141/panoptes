@@ -9,9 +9,13 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use panoptes_harness::{ModelInfo, SessionSettings};
 
+use panoptes_core::features::{Feature, FeatureFlag};
+use panoptes_core::service::UndoPreview;
+
 use super::Composer;
 use crate::backend::Backend;
 use crate::model::conversation::Conversation;
+use crate::model::undo::{UndoDock, UndoOffer};
 use crate::store::AppStore;
 use crate::ui::Ui;
 use crate::views::picker::PickerEvent;
@@ -41,6 +45,11 @@ struct Fixture {
 /// typed in its focused field. `stalled` keeps every backend call waiting,
 /// so the model list stays open on what the store already has.
 fn composer(stalled: bool, busy: bool, draft: &str) -> Fixture {
+    composer_docked(stalled, busy, draft, None)
+}
+
+/// The same composer, with the undo dock it opens on.
+fn composer_docked(stalled: bool, busy: bool, draft: &str, dock: Option<UndoDock>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let backend = Backend::for_tests(dir.path(), stalled);
     let mut app = TestAppContext::single();
@@ -52,6 +61,15 @@ fn composer(stalled: bool, busy: bool, draft: &str) -> Fixture {
     let store = app.new(|cx| AppStore::new(backend, cx));
     store.update(&mut app, |store, _| {
         let state = &mut store.state;
+        state.features = vec![FeatureFlag {
+            name: Feature::TurnUndo.name(),
+            label: Feature::TurnUndo.label(),
+            detail: Feature::TurnUndo.detail(),
+            enabled: dock.is_some(),
+        }];
+        if let Some(dock) = dock {
+            state.undo_docks.insert(KEY.into(), dock);
+        }
         state.settings.insert(
             KEY.into(),
             SessionSettings {
@@ -119,6 +137,36 @@ impl Fixture {
     fn draft(&mut self) -> String {
         self.composer.read_with(&self.cx, |c, cx| c.text(cx))
     }
+
+    fn dock(&mut self) -> Option<UndoDock> {
+        self.store
+            .read_with(&self.cx, |s, _| s.state.undo_docks.get(KEY).cloned())
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.cx.run_until_parked();
+    }
+}
+
+/// The offer the dock of a two-file turn shows: clean, so Enter would remove
+/// the turn.
+fn offer() -> UndoDock {
+    UndoDock::Offer(UndoOffer::from_preview(&UndoPreview {
+        lane_id: 7,
+        turn: 4,
+        worktrees: vec![panoptes_core::service::UndoWorktreePreview {
+            project_id: 1,
+            project_name: "web".into(),
+            files: Some(2),
+            added: Some(9),
+            removed: Some(1),
+            later_turns: vec![5],
+            human_edits_kept: true,
+            conflicts: Vec::new(),
+            unavailable: None,
+        }],
+    }))
 }
 
 #[::core::prelude::v1::test]
@@ -176,4 +224,58 @@ fn a_failed_model_load_closes_the_list_and_returns_the_caret() {
     assert!(error.is_some(), "the failure is in the error banner");
     f.cx.simulate_input(" more");
     assert_eq!(f.draft(), "draft more");
+}
+
+#[::core::prelude::v1::test]
+fn enter_answers_the_undo_offer_instead_of_sending_the_draft() {
+    let mut f = composer_docked(true, false, "hello agent", Some(offer()));
+    f.press("enter");
+    assert_eq!(
+        f.dock(),
+        Some(UndoDock::Removing { turn: 4 }),
+        "Enter confirmed the removal"
+    );
+    assert_eq!(f.draft(), "hello agent", "the draft was not sent");
+    let pending = f.store.read_with(&f.cx, |s, _| {
+        s.state.conversations.get(KEY).map(|c| c.messages.len())
+    });
+    assert_eq!(pending, Some(0), "no prompt left for the agent");
+    assert!(
+        !f.store
+            .read_with(&f.cx, |s, _| s.state.sending.contains(KEY)),
+        "nothing was marked as sending"
+    );
+}
+
+#[::core::prelude::v1::test]
+fn escape_closes_the_undo_dock_before_it_reaches_the_model_list() {
+    let mut f = composer_docked(true, false, "draft", Some(offer()));
+    f.press("cmd-m");
+    assert!(f.model_list_open(), "cmd-m opens the model list");
+
+    f.press("escape");
+    assert_eq!(f.dock(), None, "Escape closed the dock");
+    assert!(f.model_list_open(), "the list kept the key it did not get");
+
+    f.press("escape");
+    assert!(!f.model_list_open(), "the next Escape reached the list");
+}
+
+#[::core::prelude::v1::test]
+fn a_dock_below_its_flag_shows_nothing_and_takes_no_key() {
+    // The flag is off, so the composer offers no dock even though a stale one
+    // is still in the state.
+    let mut f = composer(true, false, "draft");
+    f.store.update(&mut f.cx, |store, _| {
+        store
+            .state
+            .undo_docks
+            .insert(KEY.into(), UndoDock::Reading { turn: 4 });
+    });
+    f.press("escape");
+    assert_eq!(
+        f.dock(),
+        Some(UndoDock::Reading { turn: 4 }),
+        "the composer did not answer for a dock it does not show"
+    );
 }
