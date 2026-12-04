@@ -364,7 +364,40 @@ fn the_key_leaves_the_field_its_own_undo_while_a_draft_is_typed() {
 
     f.press("cmd-z");
 
-    assert_eq!(f.dock(), Some(removed()), "the field kept the key");
+    // The field took the key: its own undo took back the typing, which is what
+    // ⌘Z means while writing, and the turn behind it stayed out.
+    let draft = f.draft();
+    assert_ne!(
+        draft, "typed but not sent",
+        "the field's own edit history answered the key"
+    );
+    assert!(
+        "typed but not sent".starts_with(&draft),
+        "only typing was taken back, not the turn: {draft:?}"
+    );
+    assert_eq!(f.dock(), Some(removed()), "the lane's undo was not taken");
+    assert_eq!(f.messages(), 0, "no prompt left for the agent");
+}
+
+#[::core::prelude::v1::test]
+fn the_key_leaves_a_draft_with_no_history_exactly_as_it_was() {
+    // A draft that was put in the field rather than typed, as a failed send
+    // restores it: the field has nothing to undo, and the key still must not
+    // spend itself on the turn behind the draft.
+    let mut f = composer_docked(true, false, "", Some(removed()));
+    f.record_undo(Some((11, UndoState::Applied)));
+    f.composer.update_in(&mut f.cx, |composer, window, cx| {
+        composer.set_text("fix the login", "fix the login".len(), window, cx);
+    });
+
+    f.press("cmd-z");
+
+    assert_eq!(
+        f.draft(),
+        "fix the login",
+        "the draft is exactly what it was"
+    );
+    assert_eq!(f.dock(), Some(removed()), "the lane's undo was not taken");
     assert_eq!(f.messages(), 0, "no prompt left for the agent");
 }
 
