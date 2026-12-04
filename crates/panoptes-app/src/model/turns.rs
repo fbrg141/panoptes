@@ -80,26 +80,14 @@ pub struct Turn {
     pub usage: Option<UsageTotal>,
 }
 
-/// Which lane turn opened each prompt message. A turn whose prompt never got
-/// a message id cannot be found from the transcript, so it is left out.
-pub fn checkpoints(turns: &[TurnSummary]) -> HashMap<String, u32> {
-    turns
-        .iter()
-        .filter_map(|turn| {
-            turn.message_id
-                .clone()
-                .map(|message_id| (message_id, turn.turn))
-        })
-        .collect()
-}
-
 /// A session's lane turn checkpoints as its transcript reads them: which turn
-/// each prompt message opened. A refresh that answers an older request is
-/// dropped, so a slower answer never replaces newer turns.
+/// each prompt message opened, and what the lane recorded about that turn. A
+/// refresh that answers an older request is dropped, so a slower answer never
+/// replaces newer turns.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct TurnCheckpoints {
     generation: u64,
-    by_message: HashMap<String, u32>,
+    by_message: HashMap<String, TurnSummary>,
 }
 
 impl TurnCheckpoints {
@@ -113,13 +101,32 @@ impl TurnCheckpoints {
         if generation != self.generation {
             return false;
         }
-        self.by_message = checkpoints(turns);
+        self.by_message = turns
+            .iter()
+            .filter_map(|turn| {
+                turn.message_id
+                    .clone()
+                    .map(|message_id| (message_id, turn.clone()))
+            })
+            .collect();
         true
     }
 
     /// The lane turn that opened the prompt message, when it has one.
     pub fn checkpoint(&self, message_id: &str) -> Option<u32> {
-        self.by_message.get(message_id).copied()
+        self.turn(message_id).map(|turn| turn.turn)
+    }
+
+    /// What the lane recorded about the turn a prompt message opened: whether
+    /// its checkpoint is available and whether it has been undone.
+    pub fn turn(&self, message_id: &str) -> Option<&TurnSummary> {
+        self.by_message.get(message_id)
+    }
+
+    /// Drops what was read, for a flag that was switched off: the transcript
+    /// then shows exactly what it showed before undo existed.
+    pub fn clear(&mut self) {
+        self.by_message.clear();
     }
 }
 
@@ -874,9 +881,16 @@ mod tests {
 
     #[test]
     fn a_turn_whose_prompt_never_got_an_id_names_no_checkpoint() {
-        let by_message = checkpoints(&[summary(None, 1), summary(Some("u2"), 2)]);
-        assert_eq!(by_message.get("u2"), Some(&2));
-        assert_eq!(by_message.len(), 1);
+        // A turn whose prompt never got a message id cannot be found from the
+        // transcript, so it is left out.
+        let mut track = TurnCheckpoints::default();
+        let generation = track.begin_refresh();
+        assert!(track.apply_refresh(generation, &[summary(None, 1), summary(Some("u2"), 2)]));
+        assert_eq!(track.checkpoint("u2"), Some(2));
+        assert_eq!(track.turn("u2").map(|turn| turn.turn), Some(2));
+        assert_eq!(track.checkpoint("no-such-message"), None);
+        track.clear();
+        assert_eq!(track.checkpoint("u2"), None);
     }
 
     proptest! {

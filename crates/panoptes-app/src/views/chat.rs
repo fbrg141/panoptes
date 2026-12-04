@@ -7,18 +7,24 @@ use std::sync::Arc;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use panoptes_core::features::Feature;
 use panoptes_harness::{Answer, Approval, NoticeLevel, SessionStatus};
 
 use crate::ds::{Button, LoopState, RADIUS_SM, Type as _, icon, loop_mark, status_pill};
 use crate::model::format::now_ms;
 use crate::model::panes::SplitDirection;
 use crate::model::turns::{build_turns, loose_approvals, prompt_count, sent_turn};
+use crate::model::undo::{TurnUndo, turn_menu};
 use crate::store::AppStore;
 use crate::theme::{Palette, PaletteExt as _};
 use crate::ui::Ui;
 use crate::views::cards::{QuestionField, approval_card, question_card};
 use crate::views::composer::{Composer, ComposerEvent};
-use crate::views::turn::{Ctx, OnCopy, OnImageClick, OnToggle, OnUnclamp, ViewState, turn_view};
+use crate::views::menu::{OpenMenu, popup_menu};
+use crate::views::turn::{
+    Ctx, OnCopy, OnImageClick, OnRestoreTurn, OnToggle, OnTurnMenu, OnUnclamp, OnUndoTurn,
+    ViewState, turn_view,
+};
 use crate::zoom::px;
 
 /// Turns rendered at first; earlier ones load on request.
@@ -50,6 +56,8 @@ pub struct ChatPane {
     expiry_timer: Option<i64>,
     /// The title field while the session is being renamed.
     renaming: Option<Entity<InputState>>,
+    /// The turn's menu, open at the pointer, owned by the turn's message id.
+    menu: Option<OpenMenu<String>>,
 }
 
 impl ChatPane {
@@ -106,6 +114,7 @@ impl ChatPane {
             sent_turn: None,
             expiry_timer: None,
             renaming: None,
+            menu: None,
         }
     }
 
@@ -437,6 +446,41 @@ impl Render for ChatPane {
                 ui.update(cx, |ui, cx| ui.show_image(image, cx));
             })
         };
+        let undo_flag = state.feature(Feature::TurnUndo);
+        let status = state.status(&self.key);
+        let on_undo: OnUndoTurn = {
+            let store = self.store.clone();
+            let key = self.key.clone();
+            Arc::new(move |turn, cx| {
+                store.update(cx, |store, cx| store.preview_undo(key.clone(), turn, cx));
+            })
+        };
+        let on_restore: OnRestoreTurn = {
+            let store = self.store.clone();
+            let key = self.key.clone();
+            Arc::new(move |id, cx| {
+                store.update(cx, |store, cx| store.restore_undo(key.clone(), id, cx));
+            })
+        };
+        let on_turn_menu: OnTurnMenu = {
+            let this = this.clone();
+            let store = self.store.clone();
+            let key = self.key.clone();
+            Arc::new(move |message_id, position, cx| {
+                let items = turn_menu(store.read(cx).state.turn_undo(&key, &message_id).as_ref());
+                let _ = this.update(cx, |this, cx| {
+                    if items.is_empty() {
+                        return;
+                    }
+                    this.menu = Some(OpenMenu {
+                        owner: message_id,
+                        items,
+                        position,
+                    });
+                    cx.notify();
+                });
+            })
+        };
         let ctx = Ctx {
             p: &p,
             view: &self.view,
@@ -448,6 +492,11 @@ impl Render for ChatPane {
             approval: &approval,
             sent_turn: self.sent_turn.as_deref(),
             checkpoints,
+            undo_flag,
+            status,
+            on_undo,
+            on_restore,
+            on_turn_menu,
         };
         let hidden = turns.len().saturating_sub(self.shown);
 
@@ -711,10 +760,49 @@ impl Render for ChatPane {
                     .child("The agent process stopped. Send a message to restart it.")
             }))
             .child(bottom)
+            .children(self.menu.as_ref().map(|menu| {
+                let select = this.clone();
+                let dismiss = this.clone();
+                popup_menu(
+                    &menu.items,
+                    menu.position,
+                    &p,
+                    move |id, _, cx| {
+                        let _ = select.update(cx, |this, cx| this.select(id, cx));
+                    },
+                    move |_, cx| {
+                        let _ = dismiss.update(cx, |this, cx| {
+                            this.menu = None;
+                            cx.notify();
+                        });
+                    },
+                )
+            }))
     }
 }
 
 impl ChatPane {
+    /// Takes the action a turn's menu offered, for the turn that opened it.
+    fn select(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else { return };
+        cx.notify();
+        let action = self.store.read(cx).state.turn_undo(&self.key, &menu.owner);
+        match (id, action) {
+            ("undo-turn", Some(TurnUndo::Offer { turn })) => self.store.update(cx, |store, cx| {
+                store.preview_undo(self.key.clone(), turn, cx)
+            }),
+            (
+                "restore-turn",
+                Some(TurnUndo::Undone {
+                    restore: Some(id), ..
+                }),
+            ) => self
+                .store
+                .update(cx, |store, cx| store.restore_undo(self.key.clone(), id, cx)),
+            _ => {}
+        }
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.composer
             .update(cx, |composer, cx| composer.focus(window, cx));

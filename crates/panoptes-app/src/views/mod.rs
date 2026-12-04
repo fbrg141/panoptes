@@ -19,3 +19,4 @@ pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;
 pub mod turn;
+pub mod undo;

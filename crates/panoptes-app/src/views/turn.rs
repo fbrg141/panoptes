@@ -21,6 +21,7 @@ use crate::model::turns::{
     Step, ToolStep, Turn, TurnCheckpoints, answer_text, edits_of, format_duration, group_label,
     output_text, summarize_work, tool_images,
 };
+use crate::model::undo::{TurnUndo, turn_menu, turn_undo};
 use crate::model::usage::turn_usage_parts;
 use crate::theme::{FONT_MONO, Palette};
 use crate::zoom::px;
@@ -57,6 +58,13 @@ pub type OnToggle = Arc<dyn Fn(String, bool, &mut App)>;
 pub type OnUnclamp = Arc<dyn Fn(String, &mut App)>;
 pub type OnCopy = Arc<dyn Fn(String, String, &mut App)>;
 pub type OnImageClick = Arc<dyn Fn(ZoomedImage, &mut App)>;
+/// Asks what removing the lane turn would do; the dock above the composer
+/// shows the answer.
+pub type OnUndoTurn = Arc<dyn Fn(u32, &mut App)>;
+/// Puts back what the recorded undo removed.
+pub type OnRestoreTurn = Arc<dyn Fn(i64, &mut App)>;
+/// Opens a turn's menu at the pointer, with the actions it offers.
+pub type OnTurnMenu = Arc<dyn Fn(String, Point<Pixels>, &mut App)>;
 
 /// What rendering a turn needs, and how its rows talk back to the pane.
 pub struct Ctx<'a> {
@@ -75,13 +83,36 @@ pub struct Ctx<'a> {
     /// Which lane turn opened each prompt message, once the lane's turns have
     /// been read.
     pub checkpoints: Option<&'a TurnCheckpoints>,
+    /// Whether single-turn undo is switched on, so a turn offers what its
+    /// checkpoint holds and nothing when the flag is off.
+    pub undo_flag: bool,
+    /// The lane's status: a removal waits for the run to end.
+    pub status: SessionStatus,
+    /// Opens the offer for a lane turn.
+    pub on_undo: OnUndoTurn,
+    /// Restores an undone turn from its record.
+    pub on_restore: OnRestoreTurn,
+    /// Opens the turn's menu, where its hover row is out of reach.
+    pub on_turn_menu: OnTurnMenu,
 }
 
 impl Ctx<'_> {
     fn is_open(&self, id: &str, default: bool) -> bool {
         self.view.toggled.get(id).copied().unwrap_or(default)
     }
+
+    /// What the turn offers for its checkpoint, when the flag lets it act.
+    fn undo(&self, turn_key: &str) -> Option<TurnUndo> {
+        let summary = self
+            .checkpoints
+            .and_then(|checkpoints| checkpoints.turn(turn_key));
+        turn_undo(self.undo_flag, self.status, summary)
+    }
 }
+
+/// How far an undone turn fades: its work is out of the project, so it reads
+/// as what happened rather than what is there.
+const UNDONE_OPACITY: f32 = 0.55;
 
 pub fn turn_view(turn: &Turn, ctx: &Ctx) -> AnyElement {
     let p = ctx.p;
@@ -135,11 +166,22 @@ pub fn turn_view(turn: &Turn, ctx: &Ctx) -> AnyElement {
                 .child("Stopped"),
         );
     }
+    let undo = ctx.undo(&turn.key);
+    let undone = matches!(undo, Some(TurnUndo::Undone { .. }));
+    let has_menu = !turn_menu(undo.as_ref()).is_empty();
+    let on_turn_menu = ctx.on_turn_menu.clone();
+    let menu_key = turn.key.clone();
     div()
         .group(group.clone())
         .flex()
         .flex_col()
         .gap(px(4.))
+        .when(has_menu, |el| {
+            el.on_mouse_down(MouseButton::Right, move |event, _, cx| {
+                on_turn_menu(menu_key.clone(), event.position, cx);
+            })
+        })
+        .when(undone, |el| el.opacity(UNDONE_OPACITY))
         .children(turn.prompt.as_ref().map(|m| {
             let prompt = prompt_view(&turn.key, m, ctx);
             if ctx.sent_turn == Some(turn.key.as_str()) {
@@ -159,7 +201,11 @@ pub fn turn_view(turn: &Turn, ctx: &Ctx) -> AnyElement {
             }
         }))
         .child(reply)
-        .children((!turn.live).then(|| footer(turn, group, ctx)).flatten())
+        .children(
+            (!turn.live)
+                .then(|| footer(turn, group, undo.as_ref(), ctx))
+                .flatten(),
+        )
         .into_any_element()
 }
 
@@ -942,9 +988,16 @@ fn diff_view(
         .into_any_element()
 }
 
-fn footer(turn: &Turn, group: SharedString, ctx: &Ctx) -> Option<AnyElement> {
+fn footer(
+    turn: &Turn,
+    group: SharedString,
+    undo: Option<&TurnUndo>,
+    ctx: &Ctx,
+) -> Option<AnyElement> {
     let p = ctx.p;
     let text = answer_text(turn);
+    let undo = undo.cloned();
+    let undone = matches!(undo, Some(TurnUndo::Undone { .. }));
     let mut parts: Vec<String> = Vec::new();
     if let Some(start) = turn.started_at {
         parts.push(local_time(start));
@@ -961,41 +1014,83 @@ fn footer(turn: &Turn, group: SharedString, ctx: &Ctx) -> Option<AnyElement> {
     if let Some(usage) = &turn.usage {
         parts.extend(turn_usage_parts(usage));
     }
-    if parts.is_empty() && text.is_empty() {
+    // An undone turn says so without being hovered: it is a fact about the
+    // project now, not an action waiting to be found.
+    if undone {
+        parts.push("undone".to_string());
+    }
+    if parts.is_empty() && text.is_empty() && undo.is_none() {
         return None;
     }
     let copied = ctx.view.copied.as_deref() == Some(turn.key.as_str());
     let on_copy = ctx.on_copy.clone();
+    let on_undo = ctx.on_undo.clone();
+    let on_restore = ctx.on_restore.clone();
     let key = turn.key.clone();
-    Some(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .h(px(24.))
-            .opacity(0.)
-            .group_hover(group, |s| s.opacity(1.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .t_code_sm()
-                    .text_color(p.ink_muted)
-                    .child(parts.join(" · ")),
-            )
-            .when(!text.is_empty(), |el| {
-                el.child(
-                    Button::new(SharedString::from(format!("{key}:copy")))
-                        .ghost()
-                        .small()
-                        .icon(if copied { "check" } else { "copy" })
-                        .label(if copied { "Copied" } else { "Copy" })
-                        .on_click(move |_, _, cx| on_copy(key.clone(), text.clone(), cx)),
-                )
-            })
-            .into_any_element(),
-    )
+    let mut actions = div().flex().items_center().gap(px(4.));
+    match undo {
+        Some(TurnUndo::Offer { turn: number }) => {
+            actions = actions.child(
+                Button::new(SharedString::from(format!("{key}:undo")))
+                    .ghost()
+                    .small()
+                    .icon("rotate-ccw")
+                    .label("Undo turn")
+                    .tooltip(format!(
+                        "Remove turn {number}'s changes, keeping later work"
+                    ))
+                    .on_click(move |_, _, cx| on_undo(number, cx)),
+            );
+        }
+        Some(TurnUndo::Undone {
+            turn: number,
+            restore: Some(id),
+        }) => {
+            actions = actions.child(
+                Button::new(SharedString::from(format!("{key}:restore")))
+                    .ghost()
+                    .small()
+                    .icon("rotate-ccw")
+                    .label("Restore")
+                    .tooltip(format!("Put turn {number}'s changes back"))
+                    .on_click(move |_, _, cx| on_restore(id, cx)),
+            );
+        }
+        Some(TurnUndo::Undone { restore: None, .. }) | None => {}
+    }
+    if !text.is_empty() {
+        actions = actions.child(
+            Button::new(SharedString::from(format!("{key}:copy")))
+                .ghost()
+                .small()
+                .icon(if copied { "check" } else { "copy" })
+                .label(if copied { "Copied" } else { "Copy" })
+                .on_click(move |_, _, cx| on_copy(key.clone(), text.clone(), cx)),
+        );
+    }
+    let row = div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .h(px(24.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .t_code_sm()
+                .text_color(p.ink_muted)
+                .child(parts.join(" · ")),
+        )
+        .child(actions.into_any_element());
+    // Actions stay out of the way until the turn is looked at, except the
+    // restore an undone turn keeps at hand.
+    let row = if undone {
+        row.opacity(1.)
+    } else {
+        row.opacity(0.).group_hover(group, |s| s.opacity(1.))
+    };
+    Some(row.into_any_element())
 }
 
 #[cfg(test)]
