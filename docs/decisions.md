@@ -240,6 +240,16 @@ state.
   rather than an unexplained tree. The row keeps the tree the turn started
   from and the tree the undo left, because restoring merges later work back
   into the first.
+- The transcript offers the removal on the turn itself and previews it in a
+  dock above the composer rather than in a modal, because the message that
+  follows is what the undo is for. The offer names what goes, which later
+  turns and the user's own edits stay, and the files a conflict names; it
+  claims only what the preview proves, so unknown counts read as unavailable
+  and "your edits" appears only when an edit is shown to survive. A turn is
+  undone in every worktree of its lane or in none: a conflict writes nothing
+  and is shown as the paths instead of a button. The undone state is read from
+  the record, so it survives a reload rather than living only in the window
+  that made it.
 - Snapshot failures are recorded and do not block the user's prompt.
 
 Jujutsu was rejected because its workspace, operation and bookmark models would
