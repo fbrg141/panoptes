@@ -4,9 +4,11 @@
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use panoptes_core::features::Feature;
 
 use crate::ds::{self, CONTROL, RADIUS_SM, Type as _, icon, kbd};
 use crate::model::shortcuts::{filter_shortcuts, shortcut_groups};
+use crate::store::AppStore;
 use crate::theme::PaletteExt as _;
 use crate::ui::Ui;
 use crate::zoom::px;
@@ -110,12 +112,20 @@ pub fn menus() -> Vec<Menu> {
 }
 
 pub struct Shortcuts {
+    store: Entity<AppStore>,
     ui: Entity<Ui>,
     filter: Entity<InputState>,
 }
 
 impl Shortcuts {
-    pub fn new(ui: Entity<Ui>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// The store is what says which steps are switched on: their rows belong
+    /// to the cheatsheet only while their keys do something.
+    pub fn new(
+        store: Entity<AppStore>,
+        ui: Entity<Ui>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter shortcuts"));
         cx.subscribe(&filter, |_, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -123,8 +133,10 @@ impl Shortcuts {
             }
         })
         .detach();
+        // A flag switched while the panel is open changes what it lists.
+        cx.observe(&store, |_, _, cx| cx.notify()).detach();
         filter.update(cx, |f, cx| f.focus(window, cx));
-        Self { ui, filter }
+        Self { store, ui, filter }
     }
 }
 
@@ -133,7 +145,8 @@ impl Render for Shortcuts {
         let p = *cx.palette();
         let query = self.filter.read(cx).value().to_string();
         let focused = self.filter.read(cx).focus_handle(cx).is_focused(window);
-        let groups = filter_shortcuts(shortcut_groups(), &query);
+        let turn_undo = self.store.read(cx).state.feature(Feature::TurnUndo);
+        let groups = filter_shortcuts(shortcut_groups(turn_undo), &query);
         let close = {
             let ui = self.ui.clone();
             move |_: &mut Window, cx: &mut App| {
