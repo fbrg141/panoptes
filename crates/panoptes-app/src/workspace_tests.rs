@@ -116,9 +116,9 @@ fn cmd_w_closes_the_startup_screen_too() {
 
 /// ⌘K opens the settings panel on Labs, where every flag in the state is
 /// listed and switched. The flags come from the backend; here the state is
-/// given the seven the build ships, all off.
+/// given the seven the build ships, with single-turn undo graduated on.
 #[::core::prelude::v1::test]
-fn cmd_k_opens_labs_with_every_flag_off() {
+fn cmd_k_opens_labs_with_the_shipped_flags() {
     let mut f = workspace(SessionStatus::Idle);
     let flags: Vec<FeatureFlag> = Feature::ALL
         .into_iter()
@@ -153,7 +153,17 @@ fn cmd_k_opens_labs_with_every_flag_off() {
         .workspace
         .read_with(&f.cx, |this, cx| this.store.read(cx).state.features.clone());
     assert_eq!(features.len(), Feature::ALL.len());
-    assert!(features.iter().all(|flag| !flag.enabled));
+    assert!(
+        features
+            .iter()
+            .any(|flag| flag.name == Feature::TurnUndo.name() && flag.enabled)
+    );
+    assert!(
+        features
+            .iter()
+            .filter(|flag| flag.name != Feature::TurnUndo.name())
+            .all(|flag| !flag.enabled)
+    );
 
     // A second ⌘K leaves the open panel, and the tab it is on, alone.
     f.press("cmd-k");

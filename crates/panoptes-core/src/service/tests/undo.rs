@@ -10,7 +10,7 @@ use crate::store::turns::TurnOutcome;
 use crate::store::undos::{NewUndo, UndoKind, UndoState};
 use crate::store::{Lane, NewLane, NewLaneWorktree};
 
-/// A fixture with single-turn undo switched on, as the flag will ship for U7.
+/// A fixture with single-turn undo switched on, as the flag now ships.
 fn undo_fixture() -> Fixture {
     fixture_with_features(FakeHarness::default(), Feature::TurnUndo.name())
 }
@@ -290,7 +290,7 @@ async fn undo_is_refused_while_the_run_is_running_or_waiting() {
 
 #[tokio::test]
 async fn undo_is_refused_with_its_flag_off_and_writes_nothing() {
-    let f = fixture(FakeHarness::default());
+    let f = fixture_with_features(FakeHarness::default(), "-turn_undo");
     let (_code, lane, key, sink) = open_lane(&f).await;
     let repo = worktree_path(&lane);
     run_turn(&f, lane.id, 1, &key, &sink, || {

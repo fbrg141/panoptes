@@ -1,6 +1,7 @@
 //! Feature flags: a half-finished step ships dark and is switched on when it
 //! is done. A flag that is off changes nothing, so a step can land early
-//! without altering what the app does.
+//! without altering what the app does. A graduated step keeps its name, row
+//! and switch; only its compiled default changes.
 //!
 //! A flag resolves from three places, first match wins: the environment
 //! ([`ENV`], so a run can be tried without opening Labs), the row the user set
@@ -63,9 +64,9 @@ impl Feature {
     }
 
     /// What the build ships with, before the environment and the store. A
-    /// graduate task flips one of these to `true`; everything else stays off.
+    /// graduated step returns `true`; everything still being built stays off.
     pub const fn default_enabled(self) -> bool {
-        false
+        matches!(self, Feature::TurnUndo)
     }
 
     /// The short name Labs shows for the flag.
@@ -228,12 +229,30 @@ mod tests {
     }
 
     #[test]
-    fn every_flag_ships_off_and_nothing_stored_keeps_it_off() {
+    fn only_the_graduated_step_ships_on() {
         let resolution = resolve(&parse_overrides(""), &[]);
         assert_eq!(resolution.flags.len(), Feature::ALL.len());
-        assert!(resolution.flags.iter().all(|flag| !flag.enabled));
         assert!(resolution.unknown.is_empty());
-        assert!(Feature::ALL.iter().all(|f| !f.default_enabled()));
+        for feature in Feature::ALL {
+            let graduated = feature == Feature::TurnUndo;
+            assert_eq!(feature.default_enabled(), graduated, "{}", feature.name());
+            assert_eq!(
+                enabled(&resolution, feature),
+                graduated,
+                "{}",
+                feature.name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_graduated_default_resolves_enabled_without_a_row() {
+        // A store with no row for `turn_undo` resolves it on, because its
+        // compiled default is now the value in force.
+        let resolution = resolve(&parse_overrides(""), &[]);
+        assert!(enabled(&resolution, Feature::TurnUndo));
+        // Graduation is not a blanket change: every other flag stays off.
+        assert!(!enabled(&resolution, Feature::AgentRewind));
     }
 
     #[test]

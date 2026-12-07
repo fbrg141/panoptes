@@ -872,8 +872,9 @@ impl Settings {
                     .font_weight(FontWeight::NORMAL)
                     .text_color(p.ink_muted)
                     .child(
-                        "Steps of the revamp that are still being built. A flag that is off \
-                         changes nothing. To try one without touching its switch, put \
+                        "Steps of the revamp behind a flag. A step that has graduated ships \
+                         switched on; the rest ship dark, and a flag that is off changes \
+                         nothing. To try one without touching its switch, put \
                          PANOPTES_FEATURES in the environment: a comma-separated list of names, \
                          where -name means off.",
                     ),

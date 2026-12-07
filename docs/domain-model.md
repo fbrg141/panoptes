@@ -436,17 +436,19 @@ deletes data.
 
 ## Feature flags
 
-The revamp's steps ship dark behind seven flags: `turn_undo`, `agent_rewind`,
+The revamp's steps sit behind seven flags: `turn_undo`, `agent_rewind`,
 `lean_look`, `workspaces`, `claim_checks`, `lazy_forks` and `comment_marks`.
-All default off, and a flag that is off leaves the app behaving exactly as it
-did before.
+`turn_undo` has graduated and its compiled default is on; the other six ship
+dark, and a flag that is off leaves the app behaving exactly as it did before.
+A row set in Labs or `PANOPTES_FEATURES` still turns a graduated flag off.
 
 A flag resolves in one order: `PANOPTES_FEATURES` in the environment (a comma
 separated list, `+name` or a bare name on, `-name` off), then the row the user
 set in Labs, then the compiled default. The service resolves the set and the
 interface only shows it; a name this build does not know is reported once and
 ignored. Rows live in the `features` table (schema v14), one per flag the user
-actually set, so a flag with no row keeps its default.
+actually set, so a flag with no row keeps its default; `turn_undo` with no row
+resolves on.
 
 Labs is the last tab of the settings panel, listing every flag with its switch
 and one line on what it guards. ⌘K opens the panel on Labs from anywhere in the
@@ -457,7 +459,9 @@ moved.
 A flag may exist before its step is built: `comment_marks` still guards nothing,
 and the direction has deferred `lean_look` and `lazy_forks`, which stay off
 until it names them. A flag that is off is still a contract — its name is
-never renamed and its rows are never dropped.
+never renamed and its rows are never dropped. Graduation changes a flag's
+compiled default and nothing else: its name, rows and switch stay where they
+were.
 
 ## Storage and harness limits
 

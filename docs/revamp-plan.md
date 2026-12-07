@@ -48,7 +48,7 @@ GitHub; this file is the swarm's working agreement, not an issue tracker.
 
 The checkpoint and undo machinery is built; this phase makes it the default.
 
-1. [ ] Graduate `turn_undo`: flip the compiled default on, refresh the Labs
+1. [x] Graduate `turn_undo`: flip the compiled default on, refresh the Labs
    copy, update [domain-model.md](domain-model.md), and test the graduated
    default resolves without a row.
 2. [ ] Answer #383 and #384 from the `panoptes-claude` fixtures: prove or

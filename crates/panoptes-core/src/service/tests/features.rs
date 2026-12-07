@@ -31,7 +31,8 @@ async fn a_switched_flag_persists_across_a_reopened_store() {
     let dir = tempfile::tempdir().unwrap();
     let flags = service(dir.path(), "").features().await.unwrap();
     assert_eq!(flags.len(), Feature::ALL.len());
-    assert!(flags.iter().all(|flag| !flag.enabled));
+    assert!(enabled(&flags, Feature::TurnUndo));
+    assert!(!enabled(&flags, Feature::ClaimChecks));
 
     let flags = service(dir.path(), "")
         .set_feature(Feature::TurnUndo.name().into(), true)
@@ -52,6 +53,21 @@ async fn a_switched_flag_persists_across_a_reopened_store() {
 }
 
 #[tokio::test]
+async fn the_graduated_default_resolves_without_a_stored_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let flags = service(dir.path(), "").features().await.unwrap();
+    assert!(enabled(&flags, Feature::TurnUndo));
+    assert!(
+        Store::open(dir.path())
+            .unwrap()
+            .stored_features()
+            .unwrap()
+            .is_empty(),
+        "graduation must not need a row to resolve on"
+    );
+}
+
+#[tokio::test]
 async fn the_environment_overrides_a_switched_flag_for_the_run_and_the_row_stays() {
     let dir = tempfile::tempdir().unwrap();
     let flags = service(dir.path(), "-turn_undo,+claim_checks")
@@ -61,9 +77,18 @@ async fn the_environment_overrides_a_switched_flag_for_the_run_and_the_row_stays
     assert!(!enabled(&flags, Feature::TurnUndo));
     assert!(enabled(&flags, Feature::ClaimChecks));
 
-    // The run without overrides sees what Labs saved.
+    // The run without overrides sees what Labs saved: the environment never
+    // reaches the row, and `turn_undo` now resolves on by default, so the row
+    // itself is asserted rather than inferred from the flag.
     let flags = service(dir.path(), "").features().await.unwrap();
     assert!(enabled(&flags, Feature::TurnUndo));
+    assert!(
+        Store::open(dir.path())
+            .unwrap()
+            .stored_features()
+            .unwrap()
+            .contains(&(Feature::TurnUndo.name().to_string(), true))
+    );
 }
 
 #[tokio::test]
