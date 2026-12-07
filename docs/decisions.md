@@ -7,9 +7,71 @@ and the observation log. Implementation history, milestones, issue
 status and delivery commitment belong in GitHub, not in a second Markdown
 backlog.
 
+## Focus on a Pi-based multi-repo, multi-agent cockpit
+
+*Decided 2026-12-07 (#385). Narrows [Let agents loose without
+fear](#let-agents-loose-without-fear): the promise and its principles hold; the
+tracks are cut. Supersedes that decision's lazy-fork step, its thin
+second-harness phase and its lean mono look.*
+
+Panoptes stays **one product in one repository**, optimised for sustained daily
+use by its owner rather than hypothetical adoption or stars. Direction changes
+are justified only by evidence from daily use recorded in the [observation
+log](bets.md#observation-log), never by a feature quota. Reusable logic stays
+as tested modules in this repository; a standalone extraction (say
+`agent-undo` or `pi-top`) is considered only when the capability is useful
+alone, stable through real use, independently requested, owned and documented,
+and extracting it would not slow the workflow that produced it.
+
+**Build now:**
+
+- **Multi-repo workspaces.** Real checkouts and explicitly read-only folders,
+  one durable workspace rather than routine task worktrees — the `workspaces`
+  step, unchanged.
+- **Multi-agent visibility with Pi.** The parent/child session tree, current
+  activity, pending approvals and the Running/Waiting/Failed/Done optics,
+  observation only. This promotes the parked read-only view of harness-owned
+  subagents (#227) into the core.
+- **Trust and recovery.** Per-turn checkpoints, single-turn undo, restoration
+  and conflict handling — `turn_undo` and `agent_rewind`, already landing.
+- **Silent claim checks.** The `claim_checks` step, unchanged.
+- **Safe parallelism without lazy forks.** Agents run in parallel across the
+  repositories of one workspace freely. Two writers in one repository get
+  separate worktrees or one-writer-per-checkout serialisation; no session is
+  ever moved or forked invisibly. "Worktrees become rare" survives as rare,
+  not gone: a same-repository collision is the one remaining reason to make
+  one.
+
+**Deferred, without deleting code or findings:**
+
+- **The Claude adapter.** The crate stays in the workspace, registered in no
+  harness picker, and its stream-contract tests keep running in
+  `sh scripts/check.sh`, so the [neutral harness
+  boundary](#keep-a-neutral-harness-boundary) keeps a second proof point
+  instead of quietly becoming Pi-shaped. The read-only-safety questions #383
+  and #384 are answered from its fixtures while they are fresh; #380, #381
+  and #382 wait with the adapter.
+- **Lazy forks and invisible relocation,** until a written go-ahead backed by
+  observed collision frequency, exactly as the original decision required.
+- **Panoptes-owned subagents.** Harness-owned ones are observed, per the
+  visibility step above.
+- **The lean mono look** (`lean_look`). A broad redesign needs an observed
+  workflow problem behind it, by this decision's own rule; the flag stays dark
+  until one is recorded.
+- **New harnesses, repositories or distribution channels** for speculative
+  adoption.
+
+The feature-flag and dark-launch safeguards are unchanged: every deferred step
+keeps its flag off by default, and data a feature wrote stays readable when its
+flag goes off.
+
 ## Let agents loose without fear
 
-*Decided 2026-12-03 at the bet review. Supersedes [Observe Pi; do not
+*Decided 2026-12-03 at the bet review. Narrowed 2026-12-07 by [Focus on a
+Pi-based multi-repo, multi-agent
+cockpit](#focus-on-a-pi-based-multi-repo-multi-agent-cockpit), which defers
+lazy forks, the thin second harness adapter, the lean mono look and
+Panoptes-owned subagents. Supersedes [Observe Pi; do not
 orchestrate agents](#observe-pi-do-not-orchestrate-agents), [Make the lane the
 unit of work](#make-the-lane-the-unit-of-work) and [Review the product
 direction after real use](#review-the-product-direction-after-real-use).*
@@ -115,6 +177,12 @@ protocol.
 Harness conversations stay in the harness's own storage. Panoptes stores only
 the organisation and metadata it adds, referencing conversations by harness
 identity. Pi-specific protocol and file details remain inside `panoptes-pi`.
+
+*Revised 2026-12-07: the second adapter that proves the boundary is
+`panoptes-claude`. Its integration is deferred, but the crate stays in the
+workspace with its tests running, so the boundary keeps a second proof point;
+see [Focus on a Pi-based multi-repo, multi-agent
+cockpit](#focus-on-a-pi-based-multi-repo-multi-agent-cockpit).*
 
 ## Store Panoptes metadata in SQLite
 

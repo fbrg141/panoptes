@@ -29,9 +29,11 @@ Read [docs/decisions.md](docs/decisions.md) for why it is built this way.
 
 File GitHub issues for bugs as they come up. Feature work follows the current
 product direction, recorded in
-[decisions.md](docs/decisions.md#let-agents-loose-without-fear): Panoptes lets
-agents loose on the whole project without fear, through single-turn undo,
-workspaces, silent claim checks and lazy forks. Issues for that work are planned
+[decisions.md](docs/decisions.md#focus-on-a-pi-based-multi-repo-multi-agent-cockpit):
+Panoptes lets agents loose on the whole project without fear, through
+single-turn undo, workspaces, silent claim checks and multi-agent visibility;
+lazy forks and the lean look wait for named evidence. Issues for that work are
+planned
 and committed to in the normal way; new ideas that fit the direction get an
 issue, and moments worth remembering go to the
 [observation log](docs/bets.md#observation-log) first. Do not start work that

@@ -2,7 +2,11 @@
 
 *Opened 2026-11-07. Proposed track recorded 2026-11-27. Decided 2026-12-03:
 outcome recorded in [decisions.md](decisions.md) as [Let agents loose without
-fear](decisions.md#let-agents-loose-without-fear).*
+fear](decisions.md#let-agents-loose-without-fear). Narrowed 2026-12-07 by
+[decisions.md](decisions.md) as [Focus on a Pi-based multi-repo, multi-agent
+cockpit](decisions.md#focus-on-a-pi-based-multi-repo-multi-agent-cockpit): step
+4 waits for a written go-ahead, and multi-agent visibility with Pi joins the
+core.*
 
 The review concluded from the observation log below and from daily use, not
 from the amount of work already invested. It rejected the proposed track and
@@ -51,3 +55,4 @@ first when the fit is unclear.
 | 2026-11-26 | Taken ahead of the review as a daily-use fix (like #273): the model menu opens from the composer with ⌘M, reusing the existing picker and its focus return; the lane filters stay parked for the review | none |
 | 2026-11-27 | Product direction agreed as a proposed track, still subject to #226: reviewable lanes first, harness-owned subagent visibility second, then project groups and user-initiated sessions at group, project or lane scope. The harness keeps execution control; Panoptes keeps observation, context and review | track |
 | 2026-11-27 | GitHub planning was reconciled into one public, repository-linked Project with four milestones. Existing feature issues were refreshed but remain `Parked`; Status controls commitment, milestones group proposed outcomes, and closed issues were archived from the active board | planning |
+| 2026-12-07 | Daily use showed the value is in watching and answering several agents over several repos and taking a bad turn back out — not in speculative forks, a second harness or a new look. The track was narrowed accordingly (#385): parallel work across repos without lazy forks, Claude parked but tested, lean look dark until an observed problem justifies it, subagent visibility promoted to core | direction |

@@ -454,6 +454,11 @@ window. A switch saves its flag on its own, and the answer the service returns
 replaces the shown set, because the environment may override the flag that
 moved.
 
+A flag may exist before its step is built: `comment_marks` still guards nothing,
+and the direction has deferred `lean_look` and `lazy_forks`, which stay off
+until it names them. A flag that is off is still a contract — its name is
+never renamed and its rows are never dropped.
+
 ## Storage and harness limits
 
 Panoptes stores projects, lanes, worktrees, session records, turns, undo
