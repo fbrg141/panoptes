@@ -1,8 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 457de656e63ac4bd5488b47308d755b879c62642423491f7d33bf50def6da80f # shrinks to scenario = Scenario { base: {"src/c.rs": "mmb", "tests/e.rs": "dodoctuz\nrf\nhancfql\nnvbaphd"}, turns: [("a.rs", Some("syxvosd\nhbu\ncig\nqlvpypai")), ("f.rs", Some("aiincerj\nmyw"))], user: ("tests/e.rs", "dodoctuz\nrf\nhancfql\nnvbaphd\nuser") }
-cc 1979ce11df21e2bde72655ea7a2eed1e276b484610078cb833144dace52adf1e # shrinks to scenario = Scenario { base: {"src/b.rs": "dxcrzlth"}, turns: [("b.rs", Some("ezz")), ("d.rs", Some("wyuawcf\nnpeajhb\nifsiqv\nxmlttw"))], user: ("tests/f.rs", "ayxy\nnnunq\npamvnx\nuser") }

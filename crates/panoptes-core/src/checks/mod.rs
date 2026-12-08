@@ -1,25 +1,13 @@
-//! Silent claim checks: a claim the agent makes about its own work, checked
-//! against the exact tree of the turn that made it.
+//! The checks a repository already runs on itself, read from its files.
 //!
-//! A claim asserts one of four kinds of fact: the tests pass, it builds, the
-//! lint is clean, or the types check. Panoptes answers a claim with the
-//! repository's own command for that kind, found by [`discover()`] with no
-//! setup from the user, and runs it on the turn's tree. A claim that holds
-//! shows nothing; so does a claim no command can answer.
-//!
-//! This module root holds the vocabulary the steps share. Discovery reads a
-//! repository tree and never runs anything; [`run`] puts a turn's tree on disk
-//! and runs the discovered command there. The store row that records the answer
-//! arrives in a later step.
+//! [`discover`] reads a repository's manifests (`package.json`, `Cargo.toml`,
+//! `Makefile`, `pyproject.toml`, `go.mod`) and never runs anything.
 
 pub mod discover;
-pub mod run;
 
 pub use discover::{CheckRequest, CheckSource, DiscoveredCheck, FileTree, discover};
-pub use run::{CheckOutcome, CheckResult, CheckRunner, CheckTarget, Unavailable};
 
-/// The kind of fact a claim asserts, and therefore the kind of check that
-/// can confirm it.
+/// The kind of fact a manifest command answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CheckKind {
     Tests,

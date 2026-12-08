@@ -1,7 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 7b06f6fd1777c1f9ce3bf592d0a294114bab205041f006d0f4e4bcb4fa3722b2 # shrinks to files = None, added = None, removed = None, edits = false, later = [], conflicts = ["web/a.ts"], unavailable = Some("a")

@@ -14,7 +14,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use panoptes_harness::{DiscoveredSession, HarnessRef};
 use serde_json::Value;
 
-use crate::map::user_text;
 
 #[derive(Default)]
 pub struct SessionCache {
@@ -115,6 +114,23 @@ fn read_summary(path: &Path, meta: &std::fs::Metadata) -> Option<DiscoveredSessi
         message_count,
         parent_locator: header["parentSession"].as_str().map(str::to_string),
     })
+}
+
+/// Text of a user message's `content`, which is a string or a block array.
+fn user_text(content: &Value) -> Option<String> {
+    match content {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(blocks) => {
+            let text = blocks
+                .iter()
+                .filter(|block| block["type"] == "text")
+                .filter_map(|block| block["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            (!text.is_empty()).then_some(text)
+        }
+        _ => None,
+    }
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {

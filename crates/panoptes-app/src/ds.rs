@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use panoptes_harness::SessionStatus;
 
 use crate::assets::loop_geometry;
 use crate::theme::{FONT_DISPLAY, FONT_MONO, FONT_SANS, Palette, PaletteExt as _};
@@ -443,64 +442,6 @@ impl Render for Tooltip {
 /// The logo's pupil: a disc with its glint cut out, the sign for running.
 pub fn pupil(size: f32) -> Svg {
     svg().path("icons/pupil.svg").size(px(size)).flex_none()
-}
-
-pub fn status_color(status: SessionStatus, p: &Palette) -> Hsla {
-    match status {
-        SessionStatus::Running => p.running,
-        SessionStatus::Waiting => p.waiting,
-        SessionStatus::Failed => p.error,
-        SessionStatus::Done => p.done,
-        SessionStatus::Idle => p.ink_muted,
-    }
-}
-
-pub fn status_word(status: SessionStatus) -> Option<&'static str> {
-    match status {
-        SessionStatus::Idle => None,
-        SessionStatus::Running => Some("Running"),
-        SessionStatus::Waiting => Some("Waiting"),
-        SessionStatus::Failed => Some("Failed"),
-        SessionStatus::Done => Some("Done"),
-    }
-}
-
-/// The small glyph for a status: alert, check, pupil or a ring.
-pub fn status_glyph(status: SessionStatus, p: &Palette) -> AnyElement {
-    let color = status_color(status, p);
-    match status {
-        SessionStatus::Failed => icon("circle-alert", 14.)
-            .text_color(color)
-            .into_any_element(),
-        SessionStatus::Done => icon("check", 14.).text_color(color).into_any_element(),
-        SessionStatus::Running => pupil(9.).text_color(color).into_any_element(),
-        SessionStatus::Waiting => div()
-            .size(px(8.))
-            .rounded_full()
-            .border_2()
-            .border_color(color)
-            .flex_none()
-            .into_any_element(),
-        SessionStatus::Idle => div()
-            .size(px(8.))
-            .rounded_full()
-            .border(px(1.5))
-            .border_color(color)
-            .flex_none()
-            .into_any_element(),
-    }
-}
-
-pub fn status_pill(status: SessionStatus, p: &Palette) -> Div {
-    h_flex_gap(4.)
-        .flex_none()
-        .h(px(20.))
-        .px(px(4.))
-        .text_color(status_color(status, p))
-        .t_label()
-        .whitespace_nowrap()
-        .child(status_glyph(status, p))
-        .child(status_word(status).unwrap_or("Idle"))
 }
 
 // --- LoopMark --------------------------------------------------------------
