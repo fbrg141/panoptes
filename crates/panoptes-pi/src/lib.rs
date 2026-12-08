@@ -6,3 +6,4 @@ pub mod source;
 
 pub use locate::{agent_dir, sessions_dir};
 pub use sessions::SessionCache;
+pub use source::PiSource;

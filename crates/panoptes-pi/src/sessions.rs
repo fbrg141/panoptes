@@ -11,24 +11,49 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use panoptes_harness::{DiscoveredSession, HarnessRef};
 use serde_json::Value;
 
-#[derive(Default)]
-pub struct SessionCache {
-    entries: HashMap<PathBuf, (u64, SystemTime, DiscoveredSession)>,
+/// What one session file says, independent of the time it is read at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    /// The session id from the header.
+    pub id: String,
+    /// The folder the session started in.
+    pub cwd: PathBuf,
+    /// The session's name, or the first line of its first prompt.
+    pub title: String,
+    /// How many user messages the session holds.
+    pub prompt_count: u32,
+    /// The file's modification time, Unix milliseconds.
+    pub updated_at: i64,
 }
 
-fn millis(time: SystemTime) -> i64 {
+/// Session summaries cached per file by size and modification time.
+#[derive(Default)]
+pub struct SessionCache {
+    entries: HashMap<PathBuf, (u64, SystemTime, SessionSummary)>,
+    reads: u64,
+}
+
+/// Unix milliseconds of a time, or 0 before the epoch.
+pub(crate) fn millis(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
 
 impl SessionCache {
-    pub fn scan(&mut self, root: &Path) -> Vec<DiscoveredSession> {
+    /// How many session files this cache has read so far.
+    pub fn reads(&self) -> u64 {
+        self.reads
+    }
+
+    /// Every session under `root`, re-reading only files whose size or
+    /// modification time changed since the last scan.
+    pub fn scan(&mut self, root: &Path) -> Vec<SessionSummary> {
         let mut seen = HashSet::new();
         let Ok(project_dirs) = std::fs::read_dir(root) else {
+            self.entries.clear();
             return Vec::new();
         };
         for project_dir in project_dirs.flatten() {
@@ -41,24 +66,9 @@ impl SessionCache {
                     continue;
                 }
                 let Ok(meta) = file.metadata() else { continue };
-                let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-                let fresh = self
-                    .entries
-                    .get(&path)
-                    .is_some_and(|(size, mtime, _)| *size == meta.len() && *mtime == modified);
-                if !fresh {
-                    match read_summary(&path, &meta) {
-                        Some(summary) => {
-                            self.entries
-                                .insert(path.clone(), (meta.len(), modified, summary));
-                        }
-                        None => {
-                            self.entries.remove(&path);
-                            continue;
-                        }
-                    }
+                if self.refresh(&path, &meta) {
+                    seen.insert(path);
                 }
-                seen.insert(path);
             }
         }
         self.entries.retain(|path, _| seen.contains(path));
@@ -67,9 +77,33 @@ impl SessionCache {
             .map(|(_, _, summary)| summary.clone())
             .collect()
     }
+
+    /// Re-reads `path` when it changed; false when it is not a session.
+    fn refresh(&mut self, path: &Path, meta: &std::fs::Metadata) -> bool {
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+        let fresh = self
+            .entries
+            .get(path)
+            .is_some_and(|(size, mtime, _)| *size == meta.len() && *mtime == modified);
+        if fresh {
+            return true;
+        }
+        self.reads += 1;
+        match read_summary(path, modified) {
+            Some(summary) => {
+                self.entries
+                    .insert(path.to_path_buf(), (meta.len(), modified, summary));
+                true
+            }
+            None => {
+                self.entries.remove(path);
+                false
+            }
+        }
+    }
 }
 
-fn read_summary(path: &Path, meta: &std::fs::Metadata) -> Option<DiscoveredSession> {
+fn read_summary(path: &Path, modified: SystemTime) -> Option<SessionSummary> {
     let mut lines = BufReader::new(File::open(path).ok()?).split(b'\n');
     let header: Value = serde_json::from_slice(&lines.next()?.ok()?).ok()?;
     if header.get("type")?.as_str()? != "session" {
@@ -78,13 +112,16 @@ fn read_summary(path: &Path, meta: &std::fs::Metadata) -> Option<DiscoveredSessi
 
     let mut name: Option<String> = None;
     let mut first_user: Option<String> = None;
-    let mut message_count = 0u32;
+    let mut prompt_count = 0u32;
     for line in lines.map_while(Result::ok) {
         // Pi writes compact JSON, so the entry type is always the first key.
         // Only the few lines that matter are parsed.
         if line.starts_with(br#"{"type":"message""#) {
-            message_count += 1;
-            if first_user.is_none() && contains(&line, br#""role":"user""#) {
+            if !contains(&line, br#""role":"user""#) {
+                continue;
+            }
+            prompt_count += 1;
+            if first_user.is_none() {
                 first_user = serde_json::from_slice::<Value>(&line)
                     .ok()
                     .and_then(|entry| user_text(&entry["message"]["content"]));
@@ -100,18 +137,12 @@ fn read_summary(path: &Path, meta: &std::fs::Metadata) -> Option<DiscoveredSessi
     let title = name
         .or(first_user.map(|text| first_line(&text)))
         .unwrap_or_else(|| "New session".to_string());
-    Some(DiscoveredSession {
-        harness_ref: HarnessRef {
-            harness: "pi".to_string(),
-            id: header["id"].as_str()?.to_string(),
-            locator: path.to_string_lossy().into_owned(),
-            cwd: header["cwd"].as_str().unwrap_or_default().to_string(),
-        },
+    Some(SessionSummary {
+        id: header["id"].as_str()?.to_string(),
+        cwd: PathBuf::from(header["cwd"].as_str().unwrap_or_default()),
         title,
-        created_at: millis(meta.created().unwrap_or(UNIX_EPOCH)),
-        updated_at: millis(meta.modified().unwrap_or(UNIX_EPOCH)),
-        message_count,
-        parent_locator: header["parentSession"].as_str().map(str::to_string),
+        prompt_count,
+        updated_at: millis(modified),
     })
 }
 
@@ -176,15 +207,16 @@ mod tests {
                 r#"{"type":"message","id":"a","parentId":null,"message":{"role":"system","content":""}}"#,
                 r#"{"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"\n  Fix the login bug\nand more"}}"#,
                 r#"{"type":"message","id":"c","parentId":"b","message":{"role":"assistant","content":[]}}"#,
+                r#"{"type":"message","id":"d","parentId":"c","message":{"role":"user","content":"Now the tests"}}"#,
             ],
         );
         let sessions = SessionCache::default().scan(root.path());
         assert_eq!(sessions.len(), 1);
         let session = &sessions[0];
-        assert_eq!(session.harness_ref.id, "s1");
-        assert_eq!(session.harness_ref.cwd, "/code/app");
+        assert_eq!(session.id, "s1");
+        assert_eq!(session.cwd, Path::new("/code/app"));
         assert_eq!(session.title, "Fix the login bug");
-        assert_eq!(session.message_count, 3);
+        assert_eq!(session.prompt_count, 2);
     }
 
     #[test]
