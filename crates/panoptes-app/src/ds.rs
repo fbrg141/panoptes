@@ -23,7 +23,8 @@ pub const RADIUS_SM: f32 = 4.;
 pub const RADIUS_MD: f32 = 6.;
 pub const RADIUS_LG: f32 = 8.;
 
-/// The type scale, as style shorthands.
+/// The type scale, as style shorthands. Interface text is IBM Plex Mono;
+/// headlines and sentences meant to be read are IBM Plex Sans.
 pub trait Type: Styled + Sized {
     fn type_style(self, family: &'static str, size: f32, line: f32, weight: FontWeight) -> Self {
         self.font_family(family)
@@ -41,20 +42,40 @@ pub trait Type: Styled + Sized {
         self.type_style(FONT_SANS, 14., 20., FontWeight::SEMIBOLD)
     }
     fn t_body(self) -> Self {
-        self.type_style(FONT_SANS, 13., 20., FontWeight::NORMAL)
+        self.type_style(FONT_MONO, 13., 20., FontWeight::NORMAL)
     }
     fn t_body_strong(self) -> Self {
-        self.type_style(FONT_SANS, 13., 20., FontWeight::MEDIUM)
+        self.type_style(FONT_MONO, 13., 20., FontWeight::MEDIUM)
     }
     fn t_label(self) -> Self {
-        self.type_style(FONT_SANS, 12., 16., FontWeight::MEDIUM)
+        self.type_style(FONT_MONO, 12., 16., FontWeight::MEDIUM)
     }
     fn t_small(self) -> Self {
-        self.type_style(FONT_SANS, 12., 16., FontWeight::NORMAL)
+        self.type_style(FONT_MONO, 12., 16., FontWeight::NORMAL)
     }
     /// Caption: uppercase is the caller's, as GPUI has no text transform.
     fn t_caption(self) -> Self {
-        self.type_style(FONT_SANS, 11., 14., FontWeight::MEDIUM)
+        self.type_style(FONT_MONO, 11., 14., FontWeight::MEDIUM)
+    }
+    /// The welcome headline.
+    fn t_hero(self) -> Self {
+        self.type_style(FONT_SANS, 22., 26., FontWeight::SEMIBOLD)
+    }
+    /// A project page's name.
+    fn t_page_title(self) -> Self {
+        self.type_style(FONT_SANS, 20., 24., FontWeight::SEMIBOLD)
+    }
+    /// "Panoptes" in the title bar.
+    fn t_app_name(self) -> Self {
+        self.type_style(FONT_SANS, 13.5, 18., FontWeight::SEMIBOLD)
+    }
+    /// A paragraph meant to be read, such as the hero's.
+    fn t_prose(self) -> Self {
+        self.type_style(FONT_SANS, 14., 21., FontWeight::NORMAL)
+    }
+    /// A short sentence in small print, such as what a check does.
+    fn t_prose_sm(self) -> Self {
+        self.type_style(FONT_SANS, 12.5, 18., FontWeight::NORMAL)
     }
     fn t_code(self) -> Self {
         self.type_style(FONT_MONO, 12.5, 19., FontWeight::NORMAL)
@@ -165,21 +186,29 @@ impl Element for Icon {
 
 /// The keys of a shortcut, one small cap each.
 pub fn kbd(keys: &[&str], p: &Palette) -> Div {
-    let (bg, border, ink) = (transparent_black(), p.line, p.ink_muted);
+    kbd_in(keys, p.ink_faint, p.line_strong)
+}
+
+/// A shortcut set on a primary fill: bone ink on a faint bone border.
+pub fn kbd_on_primary(keys: &[&str], p: &Palette) -> Div {
+    kbd_in(keys, p.on_primary, p.on_primary.opacity(0.35))
+}
+
+fn kbd_in(keys: &[&str], ink: Hsla, border: Hsla) -> Div {
     h_flex_gap(2.).children(keys.iter().map(|k| {
         div()
-            .min_w(px(18.))
-            .h(px(18.))
+            .min_w(px(16.))
             .px(px(4.))
             .flex()
             .items_center()
             .justify_center()
             .border_1()
             .border_color(border)
-            .rounded(px(RADIUS_XS))
-            .bg(bg)
+            .rounded(px(3.))
             .text_color(ink)
-            .t_code_sm()
+            .font_family(FONT_MONO)
+            .text_size(px(11.))
+            .line_height(px(15.))
             .child(k.to_string())
     }))
 }
@@ -224,6 +253,8 @@ pub struct Button {
     full_width: bool,
     /// Drawn in place of an icon, such as Stop's filled square.
     glyph: Option<AnyElement>,
+    /// The shortcut shown after the label.
+    keys: Vec<&'static str>,
 }
 
 impl Button {
@@ -240,7 +271,13 @@ impl Button {
             on_click: None,
             full_width: false,
             glyph: None,
+            keys: Vec::new(),
         }
+    }
+    /// Shows the button's shortcut after its label, as `New project ⌘N`.
+    pub fn kbd(mut self, keys: &[&'static str]) -> Self {
+        self.keys = keys.to_vec();
+        self
     }
     pub fn glyph(mut self, glyph: impl IntoElement) -> Self {
         self.glyph = Some(glyph.into_any_element());
@@ -303,7 +340,7 @@ impl RenderOnce for Button {
         let icon_only = self.label.is_none() && (self.icon.is_some() || self.glyph.is_some());
         let (height, pad, gap, font) = match self.size {
             Size::Sm => (CONTROL_SM, 8., 4., 12.),
-            Size::Md => (CONTROL, 12., 8., 13.),
+            Size::Md => (CONTROL_LG, 14., 8., 12.5),
         };
         let (bg, ink, border, hover_bg, hover_ink, hover_border) = match self.variant {
             Variant::Primary => (
@@ -315,10 +352,10 @@ impl RenderOnce for Button {
                 transparent_black(),
             ),
             Variant::Secondary => (
-                p.surface_raised,
-                p.ink,
                 transparent_black(),
-                p.selection,
+                p.ink_muted,
+                transparent_black(),
+                p.surface_raised,
                 p.ink,
                 transparent_black(),
             ),
@@ -347,9 +384,7 @@ impl RenderOnce for Button {
         } else {
             hover_bg
         };
-        let (bg, ink, border) = if self.disabled {
-            (transparent_black(), p.ink_faint, p.line)
-        } else if self.active {
+        let (bg, ink, border) = if self.active && !self.disabled {
             (active_bg, hover_ink, hover_border)
         } else {
             (bg, ink, border)
@@ -364,14 +399,15 @@ impl RenderOnce for Button {
             .h(px(height))
             .border_1()
             .border_color(border)
-            .rounded(px(RADIUS_SM))
+            .rounded(px(RADIUS_MD))
             .bg(bg)
             .text_color(ink)
-            .font_family(FONT_SANS)
-            .font_weight(FontWeight::MEDIUM)
+            .font_family(FONT_MONO)
+            .font_weight(FontWeight::NORMAL)
             .text_size(px(font))
-            .line_height(px(20.))
-            .whitespace_nowrap();
+            .line_height(px(18.))
+            .whitespace_nowrap()
+            .when(self.disabled, |el| el.opacity(0.35));
         el = if icon_only {
             el.w(px(height))
         } else {
@@ -399,9 +435,17 @@ impl RenderOnce for Button {
         if let Some(tip) = self.tooltip {
             el = el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
         }
+        let keys = (!self.keys.is_empty()).then(|| {
+            if self.variant == Variant::Primary {
+                kbd_on_primary(&self.keys, &p)
+            } else {
+                kbd(&self.keys, &p)
+            }
+        });
         el.children(self.icon.map(|name| icon(name, 16.)))
             .children(self.glyph)
             .children(self.label.map(|l| div().child(l)))
+            .children(keys)
     }
 }
 

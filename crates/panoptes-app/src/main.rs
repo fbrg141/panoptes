@@ -34,13 +34,8 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
-                window
-                    .observe_window_appearance(|window, cx| theme::follow(window.appearance(), cx))
-                    .detach();
-                cx.new(|_| Empty)
-            })
-            .expect("failed to open the window");
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Empty))
+                .expect("failed to open the window");
             cx.activate(true);
         });
 }

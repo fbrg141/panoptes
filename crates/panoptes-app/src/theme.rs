@@ -1,6 +1,6 @@
-//! The design system's tokens, read from `packages/design-system/tokens/tokens.json`
-//! (the one place they live), as GPUI colours. The palette follows the saved
-//! appearance choice, or the system's light or dark appearance by default.
+//! The design system's tokens, read from `assets/tokens.json` (the one place
+//! they live), as GPUI colours. Panoptes is dark only: black ground, bone ink
+//! and one electric blue, as in `docs/prototype.html`.
 
 use crate::zoom::px;
 use gpui_kit::component::{Theme, ThemeMode};
@@ -13,17 +13,10 @@ pub const FONT_SANS: &str = "IBM Plex Sans";
 pub const FONT_MONO: &str = "IBM Plex Mono";
 pub const FONT_DISPLAY: &str = "Gloock";
 
-/// The user's explicit choice, if they have stopped following the system.
-#[derive(Debug, Clone, Copy)]
-struct AppearancePreference {
-    dark_mode: Option<bool>,
-}
-
-impl Global for AppearancePreference {}
-
-/// Every colour token, resolved for one appearance.
+/// Every colour token, resolved.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
+    /// Always true: the tokens have one, dark, appearance.
     pub dark: bool,
     // The brand and red tokens are kept with the rest of the set, unused by
     // the app's screens today.
@@ -38,6 +31,8 @@ pub struct Palette {
     pub bg: Hsla,
     pub surface: Hsla,
     pub surface_raised: Hsla,
+    /// What floats over the window, such as the toast.
+    pub surface_overlay: Hsla,
     pub surface_sunken: Hsla,
     pub line: Hsla,
     pub line_strong: Hsla,
@@ -75,25 +70,20 @@ pub struct Palette {
 impl Global for Palette {}
 
 impl Palette {
+    /// The palette. `dark` is recorded as given; the colours are the same
+    /// either way, as the tokens have one appearance.
     pub fn load(dark: bool) -> Self {
         let tokens: Value = serde_json::from_str(TOKENS).expect("tokens.json parses");
         let list = tokens["color"]["tokens"].as_array().expect("colour tokens");
-        let theme = if dark { "dark" } else { "light" };
         let raw = |name: &str| -> String {
             let token = list
                 .iter()
                 .find(|t| t["name"] == name)
                 .unwrap_or_else(|| panic!("token {name}"));
-            match &token["value"] {
-                Value::String(s) => s.clone(),
-                Value::Object(by_theme) => {
-                    let value = by_theme[theme]
-                        .as_str()
-                        .unwrap_or_else(|| panic!("token {name} misses theme {theme}"));
-                    value.to_string()
-                }
-                other => panic!("token {name} has value {other}"),
-            }
+            token["value"]
+                .as_str()
+                .unwrap_or_else(|| panic!("token {name} has no single value"))
+                .to_string()
         };
         let color = |name: &str| -> Hsla {
             let mut value = raw(name);
@@ -106,7 +96,7 @@ impl Palette {
         let shadow_pop = tokens["shadow"]["tokens"]
             .as_array()
             .and_then(|list| list.iter().find(|t| t["name"] == "shadow-pop"))
-            .and_then(|t| t["value"][theme].as_str())
+            .and_then(|t| t["value"].as_str())
             .unwrap_or("0 6px 16px #00000080");
         let shadow = shadow_pop
             .split_whitespace()
@@ -122,6 +112,7 @@ impl Palette {
             bg: color("bg"),
             surface: color("surface"),
             surface_raised: color("surface-raised"),
+            surface_overlay: color("surface-overlay"),
             surface_sunken: color("surface-sunken"),
             line: color("line"),
             line_strong: color("line-strong"),
@@ -185,10 +176,10 @@ impl PaletteExt for App {
     }
 }
 
-/// Loads the fonts, then the palette for the saved or system appearance, and
-/// maps it onto the component library's theme so its inputs, scrollbars and
-/// text views match.
-pub fn init(cx: &mut App, dark_mode: Option<bool>) {
+/// Loads the fonts and the palette, and maps it onto the component library's
+/// theme so its inputs, scrollbars and text views match. Panoptes is dark
+/// only, so the appearance argument is accepted and ignored.
+pub fn init(cx: &mut App, _dark_mode: Option<bool>) {
     let fonts: Vec<std::borrow::Cow<'static, [u8]>> = vec![
         include_bytes!("../assets/fonts/ibm-plex-sans-latin-400-normal.ttf")
             .as_slice()
@@ -212,47 +203,7 @@ pub fn init(cx: &mut App, dark_mode: Option<bool>) {
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         eprintln!("Could not load the design system's fonts: {error:#}");
     }
-    cx.set_global(AppearancePreference { dark_mode });
-    follow(cx.window_appearance(), cx);
-}
-
-/// Resolves the system appearance when there is no explicit user choice.
-fn selected_dark(appearance: WindowAppearance, dark_mode: Option<bool>) -> bool {
-    dark_mode.unwrap_or(!matches!(
-        appearance,
-        WindowAppearance::Light | WindowAppearance::VibrantLight
-    ))
-}
-
-/// Applies the palette for a system appearance unless the user has chosen one.
-/// `PANOPTES_THEME=light` or `dark` overrides both, for screenshots on systems
-/// that report none.
-pub fn follow(appearance: WindowAppearance, cx: &mut App) {
-    let dark = match std::env::var("PANOPTES_THEME").as_deref() {
-        Ok("dark") => true,
-        Ok("light") => false,
-        _ => selected_dark(
-            appearance,
-            cx.try_global::<AppearancePreference>()
-                .and_then(|preference| preference.dark_mode),
-        ),
-    };
-    if cx.try_global::<Palette>().is_some_and(|p| p.dark == dark) {
-        return;
-    }
-    apply(dark, cx);
-    cx.refresh_windows();
-}
-
-/// Applies the choice immediately; the caller persists it.
-pub fn set_dark_mode(dark: bool, cx: &mut App) {
-    cx.set_global(AppearancePreference {
-        dark_mode: Some(dark),
-    });
-    if cx.palette().dark != dark {
-        apply(dark, cx);
-        cx.refresh_windows();
-    }
+    apply(true, cx);
 }
 
 /// Switches the palette, and the component theme with it.
@@ -317,7 +268,7 @@ pub fn apply(dark: bool, cx: &mut App) {
         c.warning_foreground = p.bg;
         c.info = p.running;
         c.info_foreground = p.bg;
-        theme.font_family = FONT_SANS.into();
+        theme.font_family = FONT_MONO.into();
         theme.font_size = px(13.);
         theme.mono_font_family = FONT_MONO.into();
         theme.mono_font_size = px(12.5);
@@ -331,25 +282,26 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn saved_dark_mode_overrides_the_system_appearance() {
-        assert!(!selected_dark(WindowAppearance::Light, None));
-        assert!(selected_dark(WindowAppearance::Dark, None));
-        assert!(selected_dark(WindowAppearance::Light, Some(true)));
-        assert!(!selected_dark(WindowAppearance::Dark, Some(false)));
+    fn tokens_hold_the_prototype_palette() {
+        let p = Palette::load(true);
+        assert_eq!(p.bg, hex("#000000"));
+        assert_eq!(p.surface, hex("#080808"));
+        assert_eq!(p.surface_raised, hex("#111111"));
+        assert_eq!(p.surface_overlay, hex("#181818"));
+        assert_eq!(p.line, hex("#1C1C1C"));
+        assert_eq!(p.line_strong, hex("#2A2A2A"));
+        assert_eq!(p.ink, hex("#F1EDE4"));
+        assert_eq!(p.ink_muted, hex("#8D8A82"));
+        assert_eq!(p.ink_faint, hex("#5F5C55"));
+        // `primary` and `red` are aliases of the brand constants.
+        assert_eq!(p.primary, hex("#2A38FF"));
+        assert_eq!(p.red, hex("#F2453A"));
+        assert_eq!(p.error, p.red);
+        assert_eq!(p.scrim, hex("#000000B3"));
     }
 
     #[::core::prelude::v1::test]
-    fn tokens_resolve_aliases_in_both_themes() {
-        let dark = Palette::load(true);
-        let light = Palette::load(false);
-        assert_eq!(dark.bg, hex("#070F10"));
-        assert_eq!(light.bg, hex("#F4EEE4"));
-        // `primary` is an alias of `brand-cobalt`, the same in both themes.
-        assert_eq!(dark.primary, hex("#1F57B2"));
-        assert_eq!(light.primary, dark.primary);
-        // `link` aliases `focus`, which differs per theme.
-        assert_eq!(dark.link, hex("#66A1FF"));
-        assert_eq!(light.link, hex("#1F57B2"));
-        assert_eq!(dark.scrim, hex("#020607B3"));
+    fn there_is_one_appearance() {
+        assert_eq!(Palette::load(false).bg, Palette::load(true).bg);
     }
 }
