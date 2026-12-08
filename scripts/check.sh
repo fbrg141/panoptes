@@ -1,7 +1,7 @@
 #!/bin/sh
 # Every check a change must pass: Rust formatting, clippy (warnings are
-# errors), every test, the commit-message linter and the escape-route check.
-# The pre-push hook runs it too.
+# errors), every test, the commit-message linter, the escape-route check and
+# the read-only check. The pre-push hook and CI run it too.
 set -eu
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
