@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <strong>A calm desktop app for watching your coding agent work.</strong><br>
-  One git worktree per task, every session in one place, approvals answered in place.
+  <strong>A read-only watchroom for your coding agents.</strong><br>
+  Every Pi session and every check your repositories already run, per project, in one window.
 </p>
 
 <p align="center">
@@ -18,93 +18,54 @@
   <img alt="Status: early" src="https://img.shields.io/badge/status-early-yellow.svg">
 </p>
 
-<p align="center">
-  <img alt="Starting a run in a lane, allowing a command, and switching to all sessions" src="docs/media/demo.gif" width="900">
-</p>
+## What it is
 
-## Why
+Panoptes is a small macOS app that watches the
+[Pi](https://github.com/earendil-works/pi) coding agent work across your
+projects. It reads two things:
 
-Running a coding agent on several tasks at once gets messy fast: a handful of
-terminal tabs, agents writing into the same checkout, and no single place to
-see what is running, what is waiting on you and what it cost.
+- **Pi's sessions**, straight from Pi's own session files: which are running
+  right now, which are idle, where each one ran and how many prompts it took.
+- **The checks each repository already runs on itself**: its git hooks, its
+  CI workflows, the commands its agent docs (`AGENTS.md`, `CLAUDE.md`,
+  `.cursor/rules`) tell an agent to run, and the `test`, `lint` and
+  `typecheck` scripts in its `package.json` or `Makefile`.
 
-Panoptes is a minimal macOS app for the [Pi](https://github.com/earendil-works/pi)
-coding agent that **observes and presents the work**. It does not plan,
-delegate or coordinate agents. Sessions stay Pi's own files, and lanes are
-plain git worktrees and branches, so you can drop back to the terminal at any
-time. ([Why it's built this way](docs/decisions.md#observe-pi-do-not-orchestrate-agents).)
+It shows them per project. Panoptes **only reads**: it never starts, drives
+or changes an agent, a repository or a check. Sessions stay Pi's files and
+checks stay the repository's own; the one file Panoptes writes is its list of
+projects. ([Why it's built this way](docs/decisions.md#read-do-not-drive-the-watchroom).)
 
-## Features
+## What you see
 
-- **Lanes: one task, one worktree.** Start a task from a prompt and Panoptes
-  creates a git worktree and branch for it, copies project files and runs
-  setup. A lane keeps earlier sessions but opens only one at a time, so there
-  is only ever one writer. Use `/new` for a fresh context and `/resume` for an
-  earlier conversation in the same lane.
-- **Every session in one list.** All Pi conversations, including ones you
-  started from the terminal, in one reverse-chronological list. Adopt them
-  into lanes without copying or rewriting Pi's files. `pi --continue` and
-  `/resume` keep working.
-- **A live work log.** Replies (as markdown), thinking and tool calls stream
-  in. Enter steers the agent, Option+Enter queues a follow-up, Esc stops it.
-- **Approvals and questions, answered in place.** Permission prompts and
-  questions from Pi extensions (confirm, select, input, editor) appear right
-  above the composer. Allow covers the matching repeats: the decision is kept
-  for the lane, so reopening a session does not ask again.
-- **Notifications when it matters.** A macOS notification, with Panoptes' own
-  alert sound if you want it, when a run finishes or a session waits for you,
-  and never for the session you are already reading. Off, or one kind at a
-  time, under Settings → Notifications.
-- **A click on the project opens its main checkout.** The lane that works in
-  the repository itself: its session if there is one, a new one if not.
-- **Cost and timing.** Model, tokens, cost and duration for each turn and
-  each session.
-- **Safe cleanup.** Archive clean lanes. Commit, stash or save dirty work as a
-  restorable checkpoint, or delete a lane after a confirmation.
-- **No crossed wires.** A lane that another session is editing says so, and
-  each open session runs in its own `pi --mode rpc` process, never two on the
-  same session.
+- **A project is a set of folders.** New project (⌘N) offers every folder a
+  Pi session ever started in, with its session count and the last day it was
+  active. Check one or more, name it, and ⌘↵ creates it.
+- **The sidebar.** Your projects with their folder and session counts. Under
+  the current one, its folder tree (repositories carry a `git` badge) and its
+  Pi sessions, each with the optic: running while its session file changed in
+  the last 20 seconds, idle otherwise.
+- **The check board.** One board per repository in the project: the checks
+  found there, in columns by category (style, types, tests, build, security,
+  history, runtime), each card with its name, command, what it does and the
+  file it comes from. A summary line says how many checks there are, how many
+  run before every push and again in CI, and how many only run by hand.
 
-<table>
-  <tr>
-    <td><img alt="A session with its work log, in the dark theme" src="docs/media/session-dark.png"></td>
-    <td><img alt="All sessions in one list, in the light theme" src="docs/media/all-light.png"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Work log, dark theme</sub></td>
-    <td align="center"><sub>All sessions, light theme</sub></td>
-  </tr>
-</table>
+The app polls every two seconds and rebuilds a board only when one of the
+files it was read from changes.
 
 ## Install
 
-You need macOS 13 or later on an Apple Silicon Mac, and
-[Pi](https://github.com/earendil-works/pi) 1.x installed and logged in
-(`pi --version`).
-
-### Download
-
-1. Download `Panoptes_<version>_aarch64.dmg` from the
-   [latest release](https://github.com/fbrg141/panoptes/releases/latest).
-2. Open the .dmg and drag Panoptes to Applications.
-3. Open Panoptes. The app is signed ad hoc, not notarized by Apple, so the
-   first time macOS says it can't check it for malware. Click Done, then go
-   to System Settings → Privacy & Security, scroll to Security and click
-   **Open Anyway** next to Panoptes. You only do this once per version.
-
-If you'd rather skip that dialog, clear the download flag in Terminal
-instead:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Panoptes.app
-```
-
-To update, download the new release and replace the app in Applications.
+You need macOS 13 or later and [Pi](https://github.com/earendil-works/pi)
+sessions to look at. Panoptes never runs `pi`; it reads the session folder
+Pi writes (`~/.pi/agent/sessions` by default, or wherever
+`PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR` or Pi's `sessionDir`
+setting puts it).
 
 ### Build from source
 
-To build it you also need Rust (via [rustup](https://rustup.rs)) and Xcode
-with its Metal toolchain. This works on Intel Macs too.
+You need Rust (via [rustup](https://rustup.rs)) and Xcode with its Metal
+toolchain.
 
 ```bash
 git clone https://github.com/fbrg141/panoptes.git
@@ -117,40 +78,27 @@ sh scripts/install-app.sh
 gets the download flag, so macOS doesn't ask. Run it again after `git pull`
 to update; it quits a running Panoptes first.
 
-### Finding Pi
+### Download
 
-Set `PANOPTES_PI` to use a specific `pi` binary. Apps opened from Finder
-don't get your shell's `PATH`, so at startup Panoptes reads it from your
-login shell; that is how it finds `pi`, `node` and whatever a project's
-setup runs.
+Releases are published as `Panoptes_<version>_aarch64.dmg` on the
+[releases page](https://github.com/fbrg141/panoptes/releases) for Apple
+Silicon Macs. Open the .dmg and drag Panoptes to Applications. The app is
+signed ad hoc, not notarized, so the first time macOS refuses to open it: go
+to System Settings → Privacy & Security and click **Open Anyway** next to
+Panoptes, or clear the download flag in Terminal:
 
-## Status
-
-Panoptes is early and used daily by its author. The [bet review](docs/bets.md)
-(#226) on 2026-12-05 will confirm, reject or extend the proposed product
-track: reviewable lanes, read-only visibility into harness-owned subagents,
-then project groups and scoped sessions. Planned work, milestones and
-commitment status live in [GitHub issues](https://github.com/fbrg141/panoptes/issues),
-[milestones](https://github.com/fbrg141/panoptes/milestones) and the
-[repository's Projects tab](https://github.com/fbrg141/panoptes/projects).
-Feature issues remain parked until the review.
-
-Only Pi is supported today. The UI only ever sees harness-neutral types, so
-another agent needs a new adapter crate and nothing else.
+```bash
+xattr -dr com.apple.quarantine /Applications/Panoptes.app
+```
 
 ## Where your data lives
 
 | | Installed app | `cargo run -p panoptes-app` |
 |---|---|---|
-| Store | `~/Library/Application Support/dev.panoptes.app/panoptes.db` | `…/dev.panoptes.app/dev/panoptes.db` |
-| Lane worktrees | `~/Panoptes/lanes` | `~/Panoptes/dev/lanes` |
-| Event log | `…/dev.panoptes.app/logs/YYYY-MM-DD.jsonl` | `…/dev.panoptes.app/dev/logs/` |
+| Projects | `~/Library/Application Support/Panoptes/projects.json` | `…/Panoptes/dev/projects.json` |
 
-The event log is Panoptes' own record for evaluating it in daily use: one
-JSON line per session start, close or crash, status change, question asked
-or answered, lane change, and error shown in the window. It **never** holds
-prompts, replies or file contents, stays on your Mac, and keeps 30 days.
-Open it with Help → Show Logs in Finder, or ⌘P → Show logs in Finder.
+That file is the only thing Panoptes writes. A debug build keeps its own, so
+development never touches the installed app's projects.
 
 ## Development
 
@@ -161,28 +109,36 @@ then enable the repository's Git hooks:
 brew install gitleaks
 sh scripts/setup.sh   # once per clone: enable Git hooks and the commit template
 cargo run -p panoptes-app
+sh scripts/check.sh   # formatting, clippy, every test and the repository checks
 ```
+
+`scripts/check.sh` runs Rust formatting, clippy (warnings are errors), every
+test, the commit-message tests, the escape-route check (no TODOs, lint
+suppressions or skipped tests) and the read-only check (no process started
+and no file written outside the project store). The pre-push hook and CI run
+it too; the pre-commit hook scans staged changes for secrets with gitleaks.
+Tests run against fake Pi sessions and fixture repositories in `fixtures/`,
+never against a real Pi or your home folder.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/),
 for example `feat(app): add appearance settings`. The `commit-msg` hook checks
-the format and subject length; `.gitmessage.txt` explains the convention,
-scopes and body guidelines. Pull requests use `.github/pull_request_template.md`,
-including a definition of done tailored to the app.
+the format and subject length; `.gitmessage.txt` explains the convention.
+[AGENTS.md](AGENTS.md) is the contributor and agent guide,
+[docs/decisions.md](docs/decisions.md) records the design decisions and
+[docs/dependencies.md](docs/dependencies.md) the dependency policy.
 
-A debug build keeps its own store and lanes folder, so it never touches the
-installed app's data.
+### Layout
 
-```bash
-sh scripts/check.sh   # formatting, clippy, all tests
-sh scripts/smoke.sh   # one real round trip with your Pi; fails if the contract broke
-```
+| Path | What it is |
+|---|---|
+| `crates/panoptes-harness` | Neutral session types (`SessionInfo`, `SessionState`, `SessionSource`) and the shared test fixtures |
+| `crates/panoptes-pi` | The Pi adapter: finds Pi's session folder and reads its session files |
+| `crates/panoptes-core` | Everything without a UI: the model, the folder index, ownership, folder trees, the project store and `checks/` (the read-only check scanners and board) |
+| `crates/panoptes-app` | The GPUI app: state and the polling loop, the design system's components (`ds.rs`) and `views/` |
+| `fixtures/` | Fake Pi sessions, fixture repositories and the expected scanner output and board |
 
-CI runs `scripts/check.sh` on every pull request and every push to `main`.
-Locally, the pre-commit hook scans staged changes for secrets with gitleaks,
-and the pre-push hook runs `scripts/check.sh`. That suite only
-talks to a scripted stand-in for Pi, so run `scripts/smoke.sh` after updating
-Pi or changing the adapter: it needs an installed, logged-in Pi and makes
-one small model call.
+Only Pi is supported. The app sees only the neutral session types, so
+another agent needs a new adapter crate and nothing else.
 
 ### Releasing
 
@@ -198,31 +154,16 @@ sh scripts/make-dmg.sh
 The install script leaves the ad hoc signed `Panoptes.app` in
 `target/release/`, and `make-dmg.sh` packs it into
 `target/release/Panoptes_<version>_aarch64.dmg`: a branded window with the
-app next to an Applications shortcut. It drives Finder to lay the window
-out, so run it from a logged-in desktop session. Before publishing the .dmg, open a downloaded copy once to
-check the Open Anyway flow, then attach it to a GitHub release tagged
+app next to an Applications shortcut. It drives Finder to lay the window out,
+so run it from a logged-in desktop session. Open a downloaded copy once to
+check the Open Anyway flow, then attach the .dmg to a GitHub release tagged
 `v<version>`.
-
-### Layout
-
-| Path | What it is |
-|---|---|
-| `crates/panoptes-harness` | The harness-neutral interface: sessions, messages, events, and the `Harness` / `AgentSession` traits |
-| `crates/panoptes-pi` | The Pi adapter: finds `pi`, lists sessions from Pi's session folder, drives `pi --mode rpc` |
-| `crates/panoptes-core` | The backend: `service/` (open sessions, event forwarding), `store/` (Panoptes' own data in SQLite), lanes, changes and cleanup |
-| `crates/panoptes-app` | The GPUI app: `store.rs` holds its state, `model/` the tested logic, `ds.rs` the design system's components, `views/` renders |
-
-More: [AGENTS.md](AGENTS.md) (contributor and agent guide),
-[docs/decisions.md](docs/decisions.md) (design decisions).
 
 ## Contributing
 
-Bug reports are very welcome: please
+Bug reports are welcome: please
 [open an issue](https://github.com/fbrg141/panoptes/issues) with what you did,
-what you expected and your Pi version. Until #226, new feature ideas go to the
-[observation log](docs/bets.md#observation-log) and are reviewed as a batch;
-existing feature issues and milestones are planning artefacts, not approved
-work.
+what you expected and your Pi version.
 
 ## License
 

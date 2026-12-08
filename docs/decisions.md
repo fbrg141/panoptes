@@ -1,18 +1,53 @@
 # Decisions
 
 The durable choices that shape Panoptes, and why. Change one deliberately and
-record the change here. Current behaviour belongs in
-[domain-model.md](domain-model.md); the [bet review](bets.md) holds its outcome
-and the observation log. Implementation history, milestones, issue
-status and delivery commitment belong in GitHub, not in a second Markdown
-backlog.
+record the change here. Entries marked superseded describe the product before
+the [watchroom pivot](#read-do-not-drive-the-watchroom); they stay for their
+reasons, and the code they describe is readable at the `pre-pivot` tag.
+
+## Read, do not drive: the watchroom
+
+*Decided 2026-12-08. Supersedes [Focus on a Pi-based multi-repo, multi-agent
+cockpit](#focus-on-a-pi-based-multi-repo-multi-agent-cockpit) and with it
+every entry below about driving Pi, lanes, checkpoints, undo, claim checks,
+the composer, feature flags and the SQLite store.*
+
+Panoptes was cut down from an agent driver and orchestrator to a read-only
+watchroom. It reads Pi's sessions and the checks each repository already runs
+on itself (git hooks, CI workflows, agent docs and manifest scripts) and shows
+them per project: a sidebar of projects, sessions and folder trees, and a
+check board per repository. It never starts, drives or changes an agent, a
+repository or a check.
+
+- **Why.** Driving Pi meant owning its processes, a second copy of its
+  conversation UI, git refs in the user's repositories, a store that had to
+  migrate safely and a second harness to keep honest, and each step of the
+  cockpit plan added more of them. Reading leaves only the questions a
+  watcher needs answered (which sessions run, where, and what each
+  repository checks) and none of those failure modes. The scope, what was
+  kept and what was cut are in the build plan, [swarm-plan.md](swarm-plan.md),
+  which is removed once it is built.
+- **What went.** Everything that drove an agent, wrote to a repository or
+  served another harness: the RPC client, lanes and worktrees, per-turn
+  checkpoints and undo, claim checks, the composer, the SQLite store,
+  feature flags, the Claude Code adapter and the smoke test against a real
+  Pi. They are deleted, not parked; the store from earlier versions is no
+  longer read. Running checks and flagging agent claims are out of scope.
+- **What stayed.** The name and the repository, with no renames; Pi's
+  session listing; the manifest parsers; the design system and window
+  shell; and the repository's own gates (`scripts/check.sh`, the
+  escape-route check, hooks and CI).
+- **Read-only is enforced.** `scripts/check-readonly.sh` fails the build when
+  non-test code names a process or a file-writing call, except the project
+  store, a JSON file written atomically.
+- **Where to find the old code.** The tree before the cut is tagged
+  `pre-pivot` (commit `9b7d51d`); `git show pre-pivot:<path>` reads any
+  deleted file.
 
 ## Focus on a Pi-based multi-repo, multi-agent cockpit
 
-*Superseded 2026-12-08 by the watchroom pivot: Panoptes now only reads Pi's
-sessions and each repository's own checks, and drives nothing. The cut is
-tagged `pre-pivot`; the build plan is [swarm-plan.md](swarm-plan.md). Task 18
-records the pivot here in full.*
+*Superseded 2026-12-08 by [Read, do not drive: the
+watchroom](#read-do-not-drive-the-watchroom).*
 
 *Decided 2026-12-07 (#385). Narrows [Let agents loose without
 fear](#let-agents-loose-without-fear): the promise and its principles hold; the
@@ -21,9 +56,9 @@ second-harness phase and its lean mono look.*
 
 Panoptes stays **one product in one repository**, optimised for sustained daily
 use by its owner rather than hypothetical adoption or stars. Direction changes
-are justified only by evidence from daily use recorded in the [observation
-log](bets.md#observation-log), never by a feature quota. Reusable logic stays
-as tested modules in this repository; a standalone extraction (say
+are justified only by evidence from daily use recorded in the observation
+log (`docs/bets.md` at `pre-pivot`), never by a feature quota. Reusable logic
+stays as tested modules in this repository; a standalone extraction (say
 `agent-undo` or `pi-top`) is considered only when the capability is useful
 alone, stable through real use, independently requested, owned and documented,
 and extracting it would not slow the workflow that produced it.
@@ -71,6 +106,9 @@ keeps its flag off by default, and data a feature wrote stays readable when its
 flag goes off.
 
 ## Let agents loose without fear
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom).*
 
 *Decided 2026-12-03 at the bet review. Narrowed 2026-12-07 by [Focus on a
 Pi-based multi-repo, multi-agent
@@ -158,6 +196,10 @@ performance problem.
 
 ## Drive `pi --mode rpc`, not Pi's Node SDK
 
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom): Panoptes reads Pi's session files
+and starts no process.*
+
 *Decided 2026-11-04.*
 
 The SDK requires Node, which would force a sidecar that effectively rebuilds
@@ -183,13 +225,17 @@ Harness conversations stay in the harness's own storage. Panoptes stores only
 the organisation and metadata it adds, referencing conversations by harness
 identity. Pi-specific protocol and file details remain inside `panoptes-pi`.
 
-*Revised 2026-12-07: the second adapter that proves the boundary is
-`panoptes-claude`. Its integration is deferred, but the crate stays in the
-workspace with its tests running, so the boundary keeps a second proof point;
-see [Focus on a Pi-based multi-repo, multi-agent
-cockpit](#focus-on-a-pi-based-multi-repo-multi-agent-cockpit).*
+*Revised 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom): the boundary holds, but it now
+carries only session listing (`SessionInfo`, `SessionState`,
+`SessionSource`). Messages, events and the `panoptes-claude` adapter are
+gone.*
 
 ## Store Panoptes metadata in SQLite
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom): the only stored data is the project
+list, a JSON file.*
 
 *Decided 2026-11-06.*
 
@@ -225,17 +271,24 @@ Showing a harness-owned subagent read-only is visibility, not orchestration:
 the harness retains its lifecycle and execution control. A later product track
 may broaden session scope to projects or groups, but the user initiates that
 work and the harness still executes it. The proposed sequence is recorded in
-[bets.md](bets.md); it is not a commitment to implementation before #226.
+`docs/bets.md` (at `pre-pivot`); it is not a commitment to implementation
+before #226.
 
 Until the bet review on 2026-12-05, GitHub issue intake is bug-only. Existing
 feature issues and milestones are planning artefacts, not approved work. New
-feature ideas go to the [observation log](bets.md#observation-log), except for
-a small fix for pain recorded there during daily use.
+feature ideas go to the observation log (`docs/bets.md` at `pre-pivot`),
+except for a small fix for pain recorded there during daily use.
 
 The bet review closed this on 2026-12-03: the direction is now to let agents
-loose without fear. The narrow observer stance above holds no more.
+loose without fear. The narrow observer stance above holds no more. The
+[watchroom pivot](#read-do-not-drive-the-watchroom) went further back than
+this: Panoptes now observes only, and drives no session at all.
 
 ## Make the lane the unit of work
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom): a project is now a set of
+folders, and Panoptes makes no worktrees.*
 
 *Decided 2026-11-07; revised for retained session history on 2026-11-19.
 Superseded 2026-12-03 by [Let agents
@@ -263,12 +316,15 @@ durable unit the user organises and reviews.
   Code, Zed and Cargo.
 
 Nested groups, multi-repo creation and Panoptes-owned subsessions are not part
-of the **current** model. The third proposed track in [bets.md](bets.md) would
-deliberately revisit groups and scoped sessions after #226, with explicit
-per-repository boundaries. Any Pi subagent presentation remains observational
-and read-only.
+of the **current** model. The third proposed track in `docs/bets.md` (at
+`pre-pivot`) would deliberately revisit groups and scoped sessions after #226,
+with explicit per-repository boundaries. Any Pi subagent presentation remains
+observational and read-only.
 
 ## Review lanes from git trees
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom).*
 
 *Lane review decided with #203; base readiness added with #210.*
 
@@ -288,6 +344,9 @@ It does not fetch, rebase, move refs, or touch HEAD, the real index, stash or
 config.
 
 ## Keep per-turn checkpoints on plain git
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom).*
 
 *Decided 2026-11-07; implemented with #204.*
 
@@ -350,10 +409,13 @@ observed daily use rather than build several partial bets.
 The proposed order is **depth first, completeness second, breadth third**:
 reviewable lanes, read-only visibility into harness-owned subagents, then
 project groups and user-initiated sessions at group, project or lane scope. The
-evidence and boundaries are in [bets.md](bets.md). The proposed track was
-dropped when the review concluded on 2026-12-03.
+evidence and boundaries are in `docs/bets.md` (at `pre-pivot`). The proposed
+track was dropped when the review concluded on 2026-12-03.
 
 ## Keep composer behaviour close to Pi
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom): there is no composer.*
 
 Model and thinking level belong to the session, as in Pi, and apply from the
 next message. Enter steers a running agent; Option+Enter queues a follow-up.
@@ -365,6 +427,9 @@ These choices avoid maintaining a second model, attachment or command system
 that can drift from the harness.
 
 ## Ship unfinished steps behind feature flags
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom).*
 
 *Decided 2026-12-03.*
 
@@ -385,6 +450,9 @@ graduate task that flips the default to on, and a later cleanup removes the
 flag and its dead code.
 
 ## Count the revamp's evidence by UTC week
+
+*Superseded 2026-12-08 by the [watchroom
+pivot](#read-do-not-drive-the-watchroom).*
 
 *Decided 2026-12-04.*
 
