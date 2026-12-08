@@ -15,7 +15,34 @@ pub mod known_tools;
 pub mod manifests;
 pub mod scripts;
 
+use std::path::Path;
+
 pub use discover::{CheckRequest, CheckSource, DiscoveredCheck, FileTree, discover};
+
+use crate::model::{CheckBoard, CheckScanner};
+
+/// Builds `repo`'s board: runs the hook, CI, agent-instruction and manifest
+/// scanners, then merges their findings with [`board::build_board`],
+/// reading scripts with [`scripts::ShellScripts`] and aliases with
+/// [`manifests::PackageAliases`]. Only reads files.
+pub fn scan_repo(repo: &Path) -> CheckBoard {
+    let scanners: [&dyn CheckScanner; 4] = [
+        &hooks::GitHooks,
+        &ci::CiWorkflows,
+        &agents::AgentDocs,
+        &manifests::ManualChecks,
+    ];
+    let findings = scanners
+        .iter()
+        .flat_map(|scanner| scanner.scan(repo))
+        .collect();
+    board::build_board(
+        repo,
+        findings,
+        &scripts::ShellScripts,
+        &manifests::PackageAliases,
+    )
+}
 
 /// A command line as every scanner and the board compare it: trimmed, a
 /// leading `exec` dropped, the script-relative prefixes scripts use to find
@@ -99,6 +126,24 @@ impl CheckKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use panoptes_harness::fixtures;
+
+    #[test]
+    fn the_panoptes_repo_scans_to_the_expected_board() {
+        let repo = fixtures::repo("panoptes");
+        let path = fixtures::fixtures_dir().join("boards/panoptes.json");
+        let mut expected: CheckBoard =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        expected.repo = repo.clone();
+        assert_eq!(scan_repo(&repo), expected);
+    }
+
+    #[test]
+    fn an_empty_repo_scans_to_an_empty_board() {
+        let board = scan_repo(&fixtures::repo("empty"));
+        assert!(board.columns.is_empty());
+        assert_eq!(board.summary.total, 0);
+    }
 
     #[test]
     fn commands_are_normalized_the_way_scripts_write_them() {
