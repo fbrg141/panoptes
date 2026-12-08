@@ -4715,6 +4715,7 @@ name = "panoptes-harness"
 version = "0.6.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]

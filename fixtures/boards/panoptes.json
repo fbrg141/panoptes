@@ -1,0 +1,236 @@
+{
+ "repo": "",
+ "columns": [
+  [
+   "Style",
+   [
+    {
+     "name": "rustfmt",
+     "command": "cargo fmt --all --check",
+     "what": "Formatting.",
+     "category": "Style",
+     "triggers": [
+      "Push",
+      "Ci",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "scripts/check.sh",
+       "line": 8,
+       "note": null
+      }
+     ]
+    },
+    {
+     "name": "clippy",
+     "command": "cargo clippy --workspace --all-targets -- -D warnings",
+     "what": "Lints; warnings are errors.",
+     "category": "Style",
+     "triggers": [
+      "Push",
+      "Ci",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "scripts/check.sh",
+       "line": 9,
+       "note": null
+      }
+     ]
+    },
+    {
+     "name": "escapes",
+     "command": "sh scripts/check-escapes.sh",
+     "what": "Escape-route check.",
+     "category": "Style",
+     "triggers": [
+      "Push",
+      "Ci",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "scripts/check.sh",
+       "line": 13,
+       "note": null
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "Tests",
+   [
+    {
+     "name": "rust tests",
+     "command": "cargo test --workspace",
+     "what": "The Rust tests.",
+     "category": "Tests",
+     "triggers": [
+      "Push",
+      "Ci",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "scripts/check.sh",
+       "line": 10,
+       "note": null
+      }
+     ]
+    },
+    {
+     "name": "node tests",
+     "command": "node --test crates/panoptes-pi/src/*.test.js",
+     "what": "Node's built-in test runner.",
+     "category": "Tests",
+     "triggers": [
+      "Push",
+      "Ci",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "scripts/check.sh",
+       "line": 11,
+       "note": null
+      }
+     ]
+    },
+    {
+     "name": "commit msg tests",
+     "command": "sh scripts/test-commit-msg.sh",
+     "what": "",
+     "category": "Tests",
+     "triggers": [
+      "Push",
+      "Ci",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "scripts/check.sh",
+       "line": 12,
+       "note": null
+      }
+     ]
+    },
+    {
+     "name": "check escapes tests",
+     "command": "sh scripts/test-check-escapes.sh",
+     "what": "",
+     "category": "Tests",
+     "triggers": [
+      "Push",
+      "Ci",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "scripts/check.sh",
+       "line": 14,
+       "note": null
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "Security",
+   [
+    {
+     "name": "gitleaks",
+     "command": "gitleaks protect --staged --redact --no-banner",
+     "what": "Secrets in staged changes.",
+     "category": "Security",
+     "triggers": [
+      "Commit"
+     ],
+     "sources": [
+      {
+       "file": ".githooks/pre-commit",
+       "line": 11,
+       "note": null
+      }
+     ]
+    },
+    {
+     "name": "cargo audit",
+     "command": "cargo audit",
+     "what": "RustSec advisories in Cargo.lock.",
+     "category": "Security",
+     "triggers": [
+      "Ci",
+      "Scheduled"
+     ],
+     "sources": [
+      {
+       "file": ".github/workflows/audit.yml",
+       "line": 30,
+       "note": null
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "History",
+   [
+    {
+     "name": "commit msg",
+     "command": "sh scripts/check-commit-msg.sh",
+     "what": "Validate one commit message.",
+     "category": "History",
+     "triggers": [
+      "Commit"
+     ],
+     "sources": [
+      {
+       "file": ".githooks/commit-msg",
+       "line": 5,
+       "note": null
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "Runtime",
+   [
+    {
+     "name": "smoke",
+     "command": "sh scripts/smoke.sh",
+     "what": "",
+     "category": "Runtime",
+     "triggers": [
+      "ByHand",
+      "AgentsTold"
+     ],
+     "sources": [
+      {
+       "file": "AGENTS.md",
+       "line": 113,
+       "note": "when the Pi adapter could be affected"
+      }
+     ]
+    }
+   ]
+  ]
+ ],
+ "summary": {
+  "total": 11,
+  "push_and_ci": 7,
+  "by_hand_only": 1
+ },
+ "scanned": [
+  ".githooks/commit-msg",
+  ".githooks/pre-commit",
+  ".githooks/pre-push",
+  ".github/workflows/audit.yml",
+  ".github/workflows/check.yml",
+  "AGENTS.md",
+  "scripts/check.sh"
+ ]
+}

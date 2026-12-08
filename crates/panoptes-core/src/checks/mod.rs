@@ -1,11 +1,53 @@
 //! The checks a repository already runs on itself, read from its files.
+//! Nothing here runs a process.
 //!
-//! [`discover`] reads a repository's manifests (`package.json`, `Cargo.toml`,
-//! `Makefile`, `pyproject.toml`, `go.mod`) and never runs anything.
+//! Scanners ([`ci`], [`hooks`], [`manifests`], [`agents`]) emit raw
+//! findings; [`board`] expands script calls through [`scripts`], merges the
+//! findings and names them from [`known_tools`]. [`discover`] holds the
+//! manifest parsers [`manifests`] wraps.
 
+pub mod agents;
+pub mod board;
+pub mod ci;
 pub mod discover;
+pub mod hooks;
+pub mod known_tools;
+pub mod manifests;
+pub mod scripts;
 
 pub use discover::{CheckRequest, CheckSource, DiscoveredCheck, FileTree, discover};
+
+/// A command line as every scanner and the board compare it: trimmed, a
+/// leading `exec` dropped, the script-relative prefixes scripts use to find
+/// the repository root (`"$root/`, `$(dirname "$0")/../`) removed, quotes
+/// around a single word dropped, arguments that are shell variables (`"$1"`,
+/// `$@`) dropped, and whitespace collapsed.
+pub fn normalize_command(command: &str) -> String {
+    let mut text = command.trim().to_string();
+    for prefix in [
+        "\"$(dirname \"$0\")/../",
+        "$(dirname \"$0\")/../",
+        "\"$(dirname \"$0\")/",
+        "$(dirname \"$0\")/",
+        "$root/",
+        "${root}/",
+    ] {
+        text = text.replace(prefix, "");
+    }
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    if words.first() == Some(&"exec") {
+        words.remove(0);
+    }
+    words
+        .into_iter()
+        .map(|word| {
+            let bare = word.trim_matches('"');
+            if bare.contains('"') { word } else { bare }
+        })
+        .filter(|word| !word.starts_with('$') && !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 /// The kind of fact a manifest command answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,6 +99,30 @@ impl CheckKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_are_normalized_the_way_scripts_write_them() {
+        assert_eq!(
+            normalize_command("  exec sh scripts/check.sh "),
+            "sh scripts/check.sh"
+        );
+        assert_eq!(
+            normalize_command(r#"exec sh "$root/scripts/check-commit-msg.sh" "$1""#),
+            "sh scripts/check-commit-msg.sh"
+        );
+        assert_eq!(
+            normalize_command(r#"sh "$(dirname "$0")/../scripts/x.sh" "$@""#),
+            "sh scripts/x.sh"
+        );
+        assert_eq!(
+            normalize_command("cargo   clippy --workspace -- -D warnings"),
+            "cargo clippy --workspace -- -D warnings"
+        );
+        assert_eq!(
+            normalize_command(r#"npx --no -- commitlint --edit "$1""#),
+            "npx --no -- commitlint --edit"
+        );
+    }
 
     #[test]
     fn every_kind_round_trips_through_its_stable_name() {

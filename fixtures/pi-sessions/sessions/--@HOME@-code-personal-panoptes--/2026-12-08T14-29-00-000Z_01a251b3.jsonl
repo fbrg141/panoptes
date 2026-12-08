@@ -1,0 +1,3 @@
+{"type":"session","version":3,"id":"01a251b3","timestamp":"2026-12-08T14:29:00.000Z","cwd":"@HOME@/code/personal/panoptes"}
+{"type":"message","id":"01a251b3-u0","parentId":null,"timestamp":"2026-12-08T14:29:00.000Z","message":{"role":"user","content":[{"type":"text","text":"why i cant see egrom model trough ollama"}]}}
+{"type":"message","id":"01a251b3-a0","parentId":"01a251b3-u0","timestamp":"2026-12-08T14:29:30.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}

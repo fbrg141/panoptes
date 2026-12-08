@@ -1,0 +1,9 @@
+{
+ "about": "What each scanner must return for fixtures/repos/empty, sorted by file, line, command and trigger; `scripts` is what ScriptReader::steps returns per script (null: None); `aliases` pairs a command with what AliasResolver::resolve returns.",
+ "hooks": [],
+ "ci": [],
+ "agents": [],
+ "manifests": [],
+ "scripts": {},
+ "aliases": []
+}

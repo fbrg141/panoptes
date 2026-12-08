@@ -1,0 +1,3 @@
+{"type":"session","version":3,"id":"f0000100","timestamp":"2026-08-12T11:59:00.000Z","cwd":"@HOME@/Desktop"}
+{"type":"message","id":"f0000100-u0","parentId":null,"timestamp":"2026-08-12T11:59:00.000Z","message":{"role":"user","content":[{"type":"text","text":"older work in Desktop"}]}}
+{"type":"message","id":"f0000100-a0","parentId":"f0000100-u0","timestamp":"2026-08-12T11:59:30.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}

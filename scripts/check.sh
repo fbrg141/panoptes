@@ -10,3 +10,5 @@ cargo test --workspace
 sh scripts/test-commit-msg.sh
 sh scripts/check-escapes.sh
 sh scripts/test-check-escapes.sh
+sh scripts/check-readonly.sh
+sh scripts/test-check-readonly.sh

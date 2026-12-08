@@ -1,0 +1,3 @@
+{"type":"session","version":3,"id":"01a254fc","timestamp":"2026-12-08T15:19:00.000Z","cwd":"@HOME@"}
+{"type":"message","id":"01a254fc-u0","parentId":null,"timestamp":"2026-12-08T15:19:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Reply with exactly: ok"}]}}
+{"type":"message","id":"01a254fc-a0","parentId":"01a254fc-u0","timestamp":"2026-12-08T15:19:30.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}

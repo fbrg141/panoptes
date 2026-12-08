@@ -1,0 +1,77 @@
+{
+ "about": "What each scanner must return for fixtures/repos/python-precommit, sorted by file, line, command and trigger; `scripts` is what ScriptReader::steps returns per script (null: None); `aliases` pairs a command with what AliasResolver::resolve returns.",
+ "hooks": [
+  {
+   "command": "ruff",
+   "trigger": "Commit",
+   "source": {
+    "file": ".pre-commit-config.yaml",
+    "line": 5,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "ruff-format",
+   "trigger": "Commit",
+   "source": {
+    "file": ".pre-commit-config.yaml",
+    "line": 7,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "pytest -q",
+   "trigger": "Push",
+   "source": {
+    "file": ".pre-commit-config.yaml",
+    "line": 10,
+    "note": null
+   },
+   "label": "pytest"
+  }
+ ],
+ "ci": [
+  {
+   "command": "mypy src",
+   "trigger": "Ci",
+   "source": {
+    "file": ".github/workflows/ci.yml",
+    "line": 18,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "pytest",
+   "trigger": "Ci",
+   "source": {
+    "file": ".github/workflows/ci.yml",
+    "line": 19,
+    "note": null
+   },
+   "label": null
+  }
+ ],
+ "agents": [
+  {
+   "command": "pytest -q",
+   "trigger": "AgentsTold",
+   "source": {
+    "file": "CLAUDE.md",
+    "line": 4,
+    "note": null
+   },
+   "label": null
+  }
+ ],
+ "manifests": [],
+ "scripts": {},
+ "aliases": [
+  [
+   "pytest",
+   null
+  ]
+ ]
+}

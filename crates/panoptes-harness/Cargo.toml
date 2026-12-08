@@ -10,3 +10,8 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+serde_json = { workspace = true, optional = true }
+
+[features]
+# Test fixtures for every crate's tests; see src/fixtures.rs.
+fixtures = ["dep:serde_json"]

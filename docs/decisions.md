@@ -9,6 +9,11 @@ backlog.
 
 ## Focus on a Pi-based multi-repo, multi-agent cockpit
 
+*Superseded 2026-12-08 by the watchroom pivot: Panoptes now only reads Pi's
+sessions and each repository's own checks, and drives nothing. The cut is
+tagged `pre-pivot`; the build plan is [swarm-plan.md](swarm-plan.md). Task 18
+records the pivot here in full.*
+
 *Decided 2026-12-07 (#385). Narrows [Let agents loose without
 fear](#let-agents-loose-without-fear): the promise and its principles hold; the
 tracks are cut. Supersedes that decision's lazy-fork step, its thin

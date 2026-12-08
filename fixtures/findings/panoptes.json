@@ -1,0 +1,203 @@
+{
+ "about": "What each scanner must return for fixtures/repos/panoptes, sorted by file, line, command and trigger; `scripts` is what ScriptReader::steps returns per script (null: None); `aliases` pairs a command with what AliasResolver::resolve returns.",
+ "hooks": [
+  {
+   "command": "sh .githooks/commit-msg",
+   "trigger": "Commit",
+   "source": {
+    "file": ".githooks/commit-msg",
+    "line": null,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "sh .githooks/pre-commit",
+   "trigger": "Commit",
+   "source": {
+    "file": ".githooks/pre-commit",
+    "line": null,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "sh .githooks/pre-push",
+   "trigger": "Push",
+   "source": {
+    "file": ".githooks/pre-push",
+    "line": null,
+    "note": null
+   },
+   "label": null
+  }
+ ],
+ "ci": [
+  {
+   "command": "cargo audit",
+   "trigger": "Ci",
+   "source": {
+    "file": ".github/workflows/audit.yml",
+    "line": 30,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "cargo audit",
+   "trigger": "Scheduled",
+   "source": {
+    "file": ".github/workflows/audit.yml",
+    "line": 30,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "sh scripts/check.sh",
+   "trigger": "Ci",
+   "source": {
+    "file": ".github/workflows/check.yml",
+    "line": 35,
+    "note": null
+   },
+   "label": null
+  }
+ ],
+ "agents": [
+  {
+   "command": "sh scripts/check.sh",
+   "trigger": "AgentsTold",
+   "source": {
+    "file": "AGENTS.md",
+    "line": 113,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "sh scripts/smoke.sh",
+   "trigger": "AgentsTold",
+   "source": {
+    "file": "AGENTS.md",
+    "line": 113,
+    "note": "when the Pi adapter could be affected"
+   },
+   "label": null
+  },
+  {
+   "command": "sh scripts/check.sh",
+   "trigger": "AgentsTold",
+   "source": {
+    "file": "AGENTS.md",
+    "line": 118,
+    "note": null
+   },
+   "label": null
+  }
+ ],
+ "manifests": [],
+ "scripts": {
+  ".githooks/commit-msg": [
+   {
+    "command": "sh scripts/check-commit-msg.sh",
+    "file": ".githooks/commit-msg",
+    "line": 5
+   }
+  ],
+  ".githooks/pre-commit": [
+   {
+    "command": "gitleaks protect --staged --redact --no-banner",
+    "file": ".githooks/pre-commit",
+    "line": 11
+   }
+  ],
+  ".githooks/pre-push": [
+   {
+    "command": "cargo fmt --all --check",
+    "file": "scripts/check.sh",
+    "line": 8
+   },
+   {
+    "command": "cargo clippy --workspace --all-targets -- -D warnings",
+    "file": "scripts/check.sh",
+    "line": 9
+   },
+   {
+    "command": "cargo test --workspace",
+    "file": "scripts/check.sh",
+    "line": 10
+   },
+   {
+    "command": "node --test crates/panoptes-pi/src/*.test.js",
+    "file": "scripts/check.sh",
+    "line": 11
+   },
+   {
+    "command": "sh scripts/test-commit-msg.sh",
+    "file": "scripts/check.sh",
+    "line": 12
+   },
+   {
+    "command": "sh scripts/check-escapes.sh",
+    "file": "scripts/check.sh",
+    "line": 13
+   },
+   {
+    "command": "sh scripts/test-check-escapes.sh",
+    "file": "scripts/check.sh",
+    "line": 14
+   }
+  ],
+  "scripts/check.sh": [
+   {
+    "command": "cargo fmt --all --check",
+    "file": "scripts/check.sh",
+    "line": 8
+   },
+   {
+    "command": "cargo clippy --workspace --all-targets -- -D warnings",
+    "file": "scripts/check.sh",
+    "line": 9
+   },
+   {
+    "command": "cargo test --workspace",
+    "file": "scripts/check.sh",
+    "line": 10
+   },
+   {
+    "command": "node --test crates/panoptes-pi/src/*.test.js",
+    "file": "scripts/check.sh",
+    "line": 11
+   },
+   {
+    "command": "sh scripts/test-commit-msg.sh",
+    "file": "scripts/check.sh",
+    "line": 12
+   },
+   {
+    "command": "sh scripts/check-escapes.sh",
+    "file": "scripts/check.sh",
+    "line": 13
+   },
+   {
+    "command": "sh scripts/test-check-escapes.sh",
+    "file": "scripts/check.sh",
+    "line": 14
+   }
+  ],
+  "scripts/check-escapes.sh": null,
+  "scripts/check-commit-msg.sh": null,
+  "scripts/smoke.sh": null
+ },
+ "aliases": [
+  [
+   "cargo test --workspace",
+   null
+  ],
+  [
+   "sh scripts/check.sh",
+   null
+  ]
+ ]
+}

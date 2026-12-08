@@ -1,0 +1,3 @@
+{"type":"session","version":3,"id":"f00000b0","timestamp":"2026-09-12T11:59:00.000Z","cwd":"@HOME@/code/brenock/brenock.vendor"}
+{"type":"message","id":"f00000b0-u0","parentId":null,"timestamp":"2026-09-12T11:59:00.000Z","message":{"role":"user","content":[{"type":"text","text":"older work in brenock.vendor"}]}}
+{"type":"message","id":"f00000b0-a0","parentId":"f00000b0-u0","timestamp":"2026-09-12T11:59:30.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}

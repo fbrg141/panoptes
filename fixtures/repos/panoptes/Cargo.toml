@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/panoptes-app",
+    "crates/panoptes-claude",
+    "crates/panoptes-core",
+    "crates/panoptes-harness",
+    "crates/panoptes-pi",
+]
+
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+# rusqlite 0.41 bundles the SQLite fix for RUSTSEC-2026-0459 and needs Rust 1.89.
+rust-version = "1.89"
+license = "MIT"
+authors = ["Uros Dimitrijevic"]
+repository = "https://github.com/fbrg141/panoptes"
+# Panoptes is an application, not a published library: `cargo publish` must
+# not be able to upload a crate that only makes sense as part of this binary.
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "sync", "rt", "macros", "time", "fs"] }
+# Test-only: property tests (a dev-dependency of panoptes-claude,
+# panoptes-core and panoptes-app), reviewed under docs/dependencies.md.
+proptest = "1"
+panoptes-harness = { path = "crates/panoptes-harness" }
+panoptes-pi = { path = "crates/panoptes-pi" }
+panoptes-claude = { path = "crates/panoptes-claude" }
+panoptes-core = { path = "crates/panoptes-core" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

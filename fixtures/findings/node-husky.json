@@ -1,0 +1,138 @@
+{
+ "about": "What each scanner must return for fixtures/repos/node-husky, sorted by file, line, command and trigger; `scripts` is what ScriptReader::steps returns per script (null: None); `aliases` pairs a command with what AliasResolver::resolve returns.",
+ "hooks": [
+  {
+   "command": "sh .husky/commit-msg",
+   "trigger": "Commit",
+   "source": {
+    "file": ".husky/commit-msg",
+    "line": null,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "sh .husky/pre-commit",
+   "trigger": "Commit",
+   "source": {
+    "file": ".husky/pre-commit",
+    "line": null,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "sh .husky/pre-push",
+   "trigger": "Push",
+   "source": {
+    "file": ".husky/pre-push",
+    "line": null,
+    "note": null
+   },
+   "label": null
+  }
+ ],
+ "ci": [],
+ "agents": [
+  {
+   "command": "npm run typecheck",
+   "trigger": "AgentsTold",
+   "source": {
+    "file": "AGENTS.md",
+    "line": 3,
+    "note": "before you say the types are fine"
+   },
+   "label": null
+  }
+ ],
+ "manifests": [
+  {
+   "command": "npm run test",
+   "trigger": "ByHand",
+   "source": {
+    "file": "package.json",
+    "line": 5,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "npm run lint",
+   "trigger": "ByHand",
+   "source": {
+    "file": "package.json",
+    "line": 6,
+    "note": null
+   },
+   "label": null
+  },
+  {
+   "command": "npm run typecheck",
+   "trigger": "ByHand",
+   "source": {
+    "file": "package.json",
+    "line": 7,
+    "note": null
+   },
+   "label": null
+  }
+ ],
+ "scripts": {
+  ".husky/commit-msg": [
+   {
+    "command": "npx --no -- commitlint --edit",
+    "file": ".husky/commit-msg",
+    "line": 1
+   }
+  ],
+  ".husky/pre-commit": [
+   {
+    "command": "npm run lint",
+    "file": ".husky/pre-commit",
+    "line": 1
+   },
+   {
+    "command": "npm run format",
+    "file": ".husky/pre-commit",
+    "line": 2
+   }
+  ],
+  ".husky/pre-push": [
+   {
+    "command": "npm test",
+    "file": ".husky/pre-push",
+    "line": 1
+   }
+  ]
+ },
+ "aliases": [
+  [
+   "npm test",
+   "vitest run"
+  ],
+  [
+   "npm run test",
+   "vitest run"
+  ],
+  [
+   "npm run lint",
+   "eslint ."
+  ],
+  [
+   "npm run format",
+   "prettier --check ."
+  ],
+  [
+   "npm run typecheck",
+   "tsc --noEmit"
+  ],
+  [
+   "npx --no -- commitlint --edit",
+   null
+  ],
+  [
+   "make lint",
+   null
+  ]
+ ]
+}

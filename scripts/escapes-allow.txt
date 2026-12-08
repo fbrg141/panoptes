@@ -7,3 +7,7 @@
 # to find on the added line. A violation is exempt only when both match;
 # the reason must be separated from the pattern by at least two spaces.
 # Only the orchestrator adds entries, each with its reason.
+fixtures/repos/panoptes/scripts/check-escapes.sh:Escape-route check.  # fixture copy of this checker, scanned as data by the board tests
+fixtures/repos/panoptes/scripts/check-escapes.sh:or workaround marker  # fixture copy of this checker, scanned as data by the board tests
+fixtures/repos/panoptes/scripts/check-escapes.sh:eslint-disable  # fixture copy of this checker, scanned as data by the board tests
+fixtures/repos/panoptes/scripts/check-escapes.sh:@ts-ignore  # fixture copy of this checker, scanned as data by the board tests

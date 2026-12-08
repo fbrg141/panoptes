@@ -14,7 +14,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use panoptes_harness::{DiscoveredSession, HarnessRef};
 use serde_json::Value;
 
-
 #[derive(Default)]
 pub struct SessionCache {
     entries: HashMap<PathBuf, (u64, SystemTime, DiscoveredSession)>,

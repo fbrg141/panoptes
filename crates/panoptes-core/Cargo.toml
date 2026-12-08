@@ -15,5 +15,6 @@ serde_json.workspace = true
 panoptes-harness.workspace = true
 
 [dev-dependencies]
+panoptes-harness = { workspace = true, features = ["fixtures"] }
 proptest.workspace = true
 tempfile = "3"
