@@ -1,13 +1,23 @@
 //! Panoptes: opens the window.
 
+use std::rc::Rc;
+
 use gpui_kit::*;
-use panoptes_app::{assets, theme};
+use panoptes_app::state::Dispatch;
+use panoptes_app::views::welcome::welcome;
+use panoptes_app::{assets, theme, ui};
 
-struct Empty;
+/// The window's root: the shell with an empty sidebar and the welcome hero,
+/// until the store drives it.
+struct Root {
+    focus: FocusHandle,
+    dispatch: Dispatch,
+}
 
-impl Render for Empty {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full()
+impl Render for Root {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let main = welcome(false, self.dispatch.clone(), cx);
+        ui::shell("projects", div(), main, None, self.dispatch.clone(), cx).track_focus(&self.focus)
     }
 }
 
@@ -22,6 +32,7 @@ fn main() {
             gpui_kit::init(cx);
             cx.set_app_identity("dev.panoptes.app", "Panoptes");
             theme::init(cx, None);
+            ui::init(cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -30,15 +41,18 @@ fn main() {
                 ))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Panoptes".into()),
-                    ..Default::default()
+                    // The shell draws its own 34 px title bar; the traffic
+                    // lights sit centred in it.
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(12.), px(11.))),
                 }),
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
-                window
-                    .observe_window_appearance(|window, cx| theme::follow(window.appearance(), cx))
-                    .detach();
-                cx.new(|_| Empty)
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                let dispatch: Dispatch = Rc::new(|_, _, _| {});
+                cx.new(|_| Root { focus, dispatch })
             })
             .expect("failed to open the window");
             cx.activate(true);
