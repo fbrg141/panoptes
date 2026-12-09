@@ -4691,8 +4691,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "panoptes-core",
- "panoptes-harness",
- "panoptes-pi",
+ "panoptes-fixtures",
  "serde_json",
  "tempfile",
 ]
@@ -4702,28 +4701,18 @@ name = "panoptes-core"
 version = "0.6.0"
 dependencies = [
  "anyhow",
- "panoptes-harness",
- "proptest",
+ "panoptes-fixtures",
  "serde",
  "serde_json",
  "tempfile",
 ]
 
 [[package]]
-name = "panoptes-harness"
+name = "panoptes-fixtures"
 version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "panoptes-pi"
-version = "0.6.0"
-dependencies = [
- "panoptes-harness",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

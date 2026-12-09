@@ -238,7 +238,7 @@ fn rule_targets(line: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panoptes_harness::fixtures;
+    use panoptes_fixtures as fixtures;
 
     const REPOS: [&str; 4] = ["panoptes", "node-husky", "python-precommit", "empty"];
 

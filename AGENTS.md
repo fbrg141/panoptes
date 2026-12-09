@@ -1,30 +1,27 @@
 # Agent guide
 
-Panoptes is a macOS desktop app that watches coding agents. It reads Pi's
-sessions and the checks each repository already runs on itself, and shows
+Panoptes is a macOS desktop app for the repositories your coding agents work
+in. It reads the checks each repository already runs on itself and shows
 them per project. It never starts, drives or changes an agent, a repository
-or a check. It is one Rust app with a GPUI UI;
+or a check. It does not read agent sessions for now
+([why](docs/decisions.md#no-session-integration-for-now)). It is one Rust
+app with a GPUI UI;
 [docs/decisions.md](docs/decisions.md) records why it is built this way.
 
 ## Layout
 
 | Path | Owns |
 |---|---|
-| `crates/panoptes-harness` | Neutral session types (`SessionInfo`, `SessionState`, `SessionSource`) and the shared test fixtures (`fixtures` feature) |
-| `crates/panoptes-pi` | The Pi adapter: finds Pi's session folder and reads its session files |
-| `crates/panoptes-core` | Everything without a UI: `model.rs` (the frozen contract), the folder index, ownership, folder trees, the project store and `checks/` (the read-only check scanners and board) |
+| `crates/panoptes-core` | Everything without a UI: `model.rs` (the frozen contract), project counts, folder trees, the project store and `checks/` (the read-only check scanners and board) |
 | `crates/panoptes-app` | The GPUI app: `state.rs` (the app's frozen contract), `store.rs` and `backend.rs` (state and the polling loop), `theme.rs` (colours and fonts), `ds.rs` (shared components), `views/` (rendering), `fixtures.rs` (the prototype as data) |
-| `fixtures/` | Fake Pi sessions, fixture repositories and the expected scanner output and board |
+| `crates/panoptes-fixtures` | The shared test fixtures, a dev-dependency only: fixture repositories and a fake home folder |
+| `fixtures/` | The fake home's layout, fixture repositories and the expected scanner output and board |
 
 ## Rules
 
 - **Panoptes only reads.** No process is started and no file is written,
   except the project store (`panoptes-core/src/store.rs`). `sh
   scripts/check.sh` fails otherwise (`scripts/check-readonly.sh`).
-- **Harness details stay inside their adapter.** Nothing Pi-specific (its
-  entry format, file layout, environment variables) may appear outside
-  `panoptes-pi`. If the app needs something new, add a neutral type to
-  `panoptes-harness` and map it in the adapter.
 - **The contracts are frozen.** `panoptes-core/src/model.rs`,
   `panoptes-app/src/state.rs` and `panoptes_core::checks::normalize_command`
   change only through the integrator, never in a task branch.
@@ -33,12 +30,11 @@ or a check. It is one Rust app with a GPUI UI;
   ([why](docs/decisions.md#no-visual-identity)). Use the components in
   `ds.rs` first, then the palette in `theme.rs` and the type scale. No raw
   colours and no emoji. Sizes go through `crate::zoom::px`, so the window
-  zooms. A session's state shows as the status dot, running or idle.
+  zooms.
 - Logic goes where it can be tested without a window: the adapter, core,
   the app's store or a view's pure functions. Keep rendering thin.
 - Add or update a test with every behaviour change. Test against `fixtures/`
-  through `panoptes_harness::fixtures`, never against a real Pi or the
-  user's home folder.
+  through `panoptes_fixtures`, never against the user's home folder.
 
 ## Dependencies
 

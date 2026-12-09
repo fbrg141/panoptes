@@ -379,7 +379,7 @@ fn stages_trigger(stages: &[String]) -> Option<Trigger> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panoptes_harness::fixtures;
+    use panoptes_fixtures as fixtures;
 
     type Row = (String, Trigger, String, Option<u32>, Option<String>);
 

@@ -10,15 +10,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use panoptes_core::checks::scan_repo;
-use panoptes_core::model::{Project, ProjectId, SessionSource, SessionState, Snapshot, TreeNode};
-use panoptes_core::ownership::{counts, sessions_of};
+use panoptes_core::counts::counts;
+use panoptes_core::model::{Project, ProjectId, Snapshot, TreeNode};
 use panoptes_core::store::ProjectStore;
-use panoptes_core::{folders, tree};
+use panoptes_core::tree;
 
 use crate::backend::{Link, ProjectRepo, Sources};
 use crate::state::{
-    Action, Dispatch, FolderBoard, NewProjectModel, ProjectPage, Screen, SidebarModel,
-    SidebarProject, TreeRow,
+    Action, Dispatch, FolderBoard, ProjectPage, Screen, SidebarModel, SidebarProject, TreeRow,
 };
 use crate::store::{AppStore, State, TreeLister};
 use crate::ui;
@@ -49,12 +48,10 @@ impl ProjectRepo for StoredProjects {
     }
 }
 
-/// The real sources: `sessions`, the folder index, the check scanners and
-/// the project store saved at `store`.
-pub fn sources(sessions: Box<dyn SessionSource>, store: PathBuf) -> Sources {
+/// The real sources: the check scanners and the project store saved at
+/// `store`.
+pub fn sources(store: PathBuf) -> Sources {
     Sources {
-        sessions,
-        folders: Box::new(folders::index),
         boards: Box::new(scan_repo),
         projects: Box::new(StoredProjects(ProjectStore::open(store))),
     }
@@ -123,55 +120,32 @@ pub fn root_node(path: &Path) -> TreeNode {
     }
 }
 
-/// The sidebar: every project with its counts, its folder trees and the
-/// running sessions it owns. The count still covers every owned session. `root` gives each project folder's top node.
-pub fn sidebar_model(state: &State, home: &Path, root: &dyn Fn(&Path) -> TreeNode) -> SidebarModel {
-    let snapshot = &state.snapshot;
-    let projects = snapshot
+/// The sidebar: every project with its folder count and its folder trees.
+/// `root` gives each project folder's top node.
+pub fn sidebar_model(state: &State, root: &dyn Fn(&Path) -> TreeNode) -> SidebarModel {
+    let projects = state
+        .snapshot
         .projects
         .iter()
-        .map(|project| {
-            let owned = sessions_of(&snapshot.sessions, &project.folders, home);
-            let session_count = count(owned.len());
-            let sessions = owned
-                .into_iter()
-                .filter(|s| s.state == SessionState::Running)
-                .cloned()
-                .collect();
-            SidebarProject {
-                id: project.id.clone(),
-                name: project.name.clone(),
-                folder_count: count(project.folders.len()),
-                session_count,
-                current: state.screen == Screen::Project(project.id.clone()),
-                tree: project
-                    .folders
-                    .iter()
-                    .flat_map(|f| tree_rows(root(f), 0, &state.expanded, &state.children))
-                    .collect(),
-                sessions,
-            }
+        .map(|project| SidebarProject {
+            id: project.id.clone(),
+            name: project.name.clone(),
+            folder_count: count(project.folders.len()),
+            current: state.screen == Screen::Project(project.id.clone()),
+            tree: project
+                .folders
+                .iter()
+                .flat_map(|f| tree_rows(root(f), 0, &state.expanded, &state.children))
+                .collect(),
         })
         .collect();
     SidebarModel { projects }
 }
 
-/// The new-project view over the snapshot's folders. Its live line counts
-/// the snapshot's sessions the checked folders own.
-pub fn new_project_model(snapshot: &Snapshot, home: &Path, now: i64) -> NewProjectModel {
-    let sessions = snapshot.sessions.clone();
-    let home = home.to_path_buf();
-    NewProjectModel {
-        folders: snapshot.folders.clone(),
-        now,
-        count_sessions: Rc::new(move |folders| count(sessions_of(&sessions, folders, &home).len())),
-    }
-}
-
 /// A project's page: its counts and one board per folder, `None` for a
 /// folder the backend has no board for.
-pub fn page_model(project: &Project, snapshot: &Snapshot, home: &Path) -> ProjectPage {
-    let counts = counts(project, &snapshot.sessions, home);
+pub fn page_model(project: &Project, snapshot: &Snapshot) -> ProjectPage {
+    let counts = counts(project);
     ProjectPage {
         id: project.id.clone(),
         name: project.name.clone(),
@@ -200,7 +174,6 @@ pub struct Workspace {
     new_project: Option<Entity<NewProjectView>>,
     focus: FocusHandle,
     dispatch: Dispatch,
-    home: PathBuf,
     /// Each project folder's top tree node, read once.
     roots: HashMap<PathBuf, TreeNode>,
     sidebar_model: SidebarModel,
@@ -211,12 +184,10 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// The root over a backend `link`, listing trees with `list`. `home` is
-    /// the home folder, which owns only the sessions started in it.
+    /// The root over a backend `link`, listing trees with `list`.
     pub fn new(
         link: Box<dyn Link>,
         list: TreeLister,
-        home: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -237,7 +208,6 @@ impl Workspace {
             new_project: None,
             focus,
             dispatch,
-            home,
             roots: HashMap::new(),
             sidebar_model: SidebarModel::default(),
             page: None,
@@ -266,7 +236,7 @@ impl Workspace {
         }
         let roots = &self.roots;
         let root = |path: &Path| roots.get(path).cloned().unwrap_or_else(|| root_node(path));
-        self.sidebar_model = sidebar_model(&state, &self.home, &root);
+        self.sidebar_model = sidebar_model(&state, &root);
         let model = self.sidebar_model.clone();
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_model(model, cx));
@@ -278,34 +248,20 @@ impl Workspace {
                 .find(|p| &p.id == id)
                 .map(|p| ProjectPage {
                     confirm_remove: state.confirm_remove.as_ref() == Some(&p.id),
-                    ..page_model(p, &state.snapshot, &self.home)
+                    ..page_model(p, &state.snapshot)
                 }),
             _ => None,
         };
         if state.screen == Screen::NewProject {
-            self.show_new_project(&state.snapshot, window, cx);
+            if self.new_project.is_none() {
+                let dispatch = self.dispatch.clone();
+                let view = cx.new(|cx| NewProjectView::new(dispatch, window, cx));
+                self.new_project = Some(view);
+            }
         } else if self.new_project.take().is_some() {
             window.focus(&self.focus, cx);
         }
         cx.notify();
-    }
-
-    /// Opens the new-project view, or hands the open one a newer model.
-    fn show_new_project(
-        &mut self,
-        snapshot: &Snapshot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let model = new_project_model(snapshot, &self.home, now_ms());
-        match &self.new_project {
-            Some(view) => view.update(cx, |view, cx| view.set_model(model, cx)),
-            None => {
-                let dispatch = self.dispatch.clone();
-                let view = cx.new(|cx| NewProjectView::new(model, dispatch, window, cx));
-                self.new_project = Some(view);
-            }
-        }
     }
 }
 
@@ -339,14 +295,12 @@ impl Render for Workspace {
 mod tests {
     use std::cell::RefCell;
     use std::collections::VecDeque;
-    use std::time::Instant;
 
-    use panoptes_core::model::{ProjectId, SessionInfo, SessionState};
-    use panoptes_harness::fixtures::FixtureHome;
-    use panoptes_pi::PiSource;
+    use panoptes_core::model::ProjectId;
+    use panoptes_fixtures::FixtureHome;
 
     use super::*;
-    use crate::backend::{Backend, Command, Poller, Update};
+    use crate::backend::{Command, Poller, Update};
     use crate::fixtures::{self, PANOPTES, PROTOTYPES};
 
     fn state(screen: Screen) -> State {
@@ -367,10 +321,6 @@ mod tests {
             is_git: true,
             has_children: true,
         }
-    }
-
-    fn ids(sessions: &[SessionInfo]) -> Vec<&str> {
-        sessions.iter().map(|s| s.id.as_str()).collect()
     }
 
     #[::core::prelude::v1::test]
@@ -409,43 +359,23 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn the_sidebar_shows_each_projects_trees_and_owned_sessions() {
-        let home = Path::new(fixtures::HOME);
-        let model = sidebar_model(&state(p1()), home, &fixture_root);
+    fn the_sidebar_shows_each_projects_trees() {
+        let model = sidebar_model(&state(p1()), &fixture_root);
         let [project] = model.projects.as_slice() else {
             panic!("one project");
         };
         assert!(project.current);
-        assert_eq!((project.folder_count, project.session_count), (2, 3));
-        assert_eq!(ids(&project.sessions), ["01a255d6"]);
+        assert_eq!(project.folder_count, 2);
         let paths: Vec<_> = project.tree.iter().map(|r| r.node.path.clone()).collect();
         assert_eq!(paths, [PathBuf::from(PANOPTES), PathBuf::from(PROTOTYPES)]);
-        let other = sidebar_model(&state(Screen::Welcome), home, &fixture_root);
+        let other = sidebar_model(&state(Screen::Welcome), &fixture_root);
         assert!(!other.projects[0].current);
-    }
-
-    #[::core::prelude::v1::test]
-    fn the_new_project_model_counts_sessions_the_checked_folders_own() {
-        let model = new_project_model(&fixtures::snapshot(), Path::new(fixtures::HOME), 7);
-        assert_eq!(model.folders, fixtures::folders());
-        assert_eq!(model.now, 7);
-        let count = |paths: &[&str]| {
-            (model.count_sessions)(&paths.iter().map(PathBuf::from).collect::<Vec<_>>())
-        };
-        assert_eq!(count(&[PANOPTES]), 2);
-        assert_eq!(count(&[PANOPTES, PROTOTYPES]), 3);
-        assert_eq!(
-            count(&[fixtures::HOME]),
-            3,
-            "home owns only its own sessions"
-        );
-        assert_eq!(count(&[]), 0);
     }
 
     #[::core::prelude::v1::test]
     fn the_page_has_a_board_per_folder_when_one_was_built() {
         let snapshot = fixtures::snapshot();
-        let page = page_model(&snapshot.projects[0], &snapshot, Path::new(fixtures::HOME));
+        let page = page_model(&snapshot.projects[0], &snapshot);
         assert_eq!((page.name.as_str(), page.folder_count), ("panoptes", 2));
         assert_eq!(page.boards[0].board, Some(fixtures::panoptes_board()));
         assert_eq!(page.boards[1].folder, PathBuf::from(PROTOTYPES));
@@ -500,34 +430,9 @@ mod tests {
         }
     }
 
-    /// The real sources over a fixture home, with projects in `dir`.
-    fn real_sources(home: &FixtureHome, dir: &Path) -> Sources {
-        let sessions = Box::new(PiSource::new(home.sessions_dir()));
-        sources(sessions, dir.join("projects.json"))
-    }
-
-    /// Writes a new one-prompt Pi session started in `cwd`.
-    fn new_session(home: &FixtureHome, id: &str, cwd: &Path) {
-        let folder = home
-            .session_file("01a2510f")
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let header = serde_json::json!({
-            "type": "session", "version": 3, "id": id,
-            "timestamp": "2026-12-09T10:00:00.000Z", "cwd": cwd,
-        });
-        let prompt = serde_json::json!({
-            "type": "message", "id": format!("{id}-u0"), "parentId": null,
-            "timestamp": "2026-12-09T10:00:00.000Z",
-            "message": {"role": "user", "content": [{"type": "text", "text": "new work"}]},
-        });
-        let file = folder.join(format!("2026-12-09T10-00-00-000Z_{id}.jsonl"));
-        std::fs::write(file, format!("{header}\n{prompt}\n")).unwrap();
-    }
-
-    fn state_of(sessions: &[SessionInfo], id: &str) -> Option<SessionState> {
-        sessions.iter().find(|s| s.id == id).map(|s| s.state)
+    /// The real sources, with projects in `dir`.
+    fn real_sources(dir: &Path) -> Sources {
+        sources(dir.join("projects.json"))
     }
 
     struct Harness {
@@ -537,9 +442,9 @@ mod tests {
     }
 
     impl Harness {
-        fn open(home: &FixtureHome, dir: &Path) -> Self {
+        fn open(dir: &Path) -> Self {
             let link = SyncLink {
-                poller: Rc::new(RefCell::new(Poller::new(real_sources(home, dir)))),
+                poller: Rc::new(RefCell::new(Poller::new(real_sources(dir)))),
                 waiting: Rc::default(),
             };
             let mut app = TestAppContext::single();
@@ -550,9 +455,8 @@ mod tests {
                 crate::views::new_project::init(cx);
             });
             let boxed = Box::new(link.clone());
-            let path = home.home().to_path_buf();
             let (ws, cx) = app.add_window_view(|window, cx| {
-                Workspace::new(boxed, Box::new(tree::children), path, window, cx)
+                Workspace::new(boxed, Box::new(tree::children), window, cx)
             });
             let mut harness = Self {
                 ws,
@@ -583,10 +487,10 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn a_project_from_two_folders_shows_trees_sessions_and_the_board() {
+    fn a_project_from_two_folders_shows_trees_and_the_board() {
         let home = FixtureHome::new();
         let dir = tempfile::tempdir().unwrap();
-        let mut w = Harness::open(&home, dir.path());
+        let mut w = Harness::open(dir.path());
         assert_eq!(w.read(|ws, _| ws.sidebar_model.projects.len()), 0);
 
         w.act(Action::OpenNewProject);
@@ -629,20 +533,12 @@ mod tests {
             rows.iter()
                 .any(|(p, _)| p.ends_with("brenock.one.prototypes/prototypes"))
         );
-        assert_eq!(project.session_count, 28);
-        assert!(
-            project
-                .sessions
-                .iter()
-                .all(|s| s.state == SessionState::Running)
-        );
 
         let page = page.unwrap();
         assert_eq!((page.folder_count, page.repo_count), (2, 2));
-        let text = std::fs::read_to_string(
-            panoptes_harness::fixtures::fixtures_dir().join("boards/panoptes.json"),
-        )
-        .unwrap();
+        let text =
+            std::fs::read_to_string(panoptes_fixtures::fixtures_dir().join("boards/panoptes.json"))
+                .unwrap();
         let mut board: panoptes_core::model::CheckBoard = serde_json::from_str(&text).unwrap();
         board.repo = panoptes;
         assert_eq!(page.boards[0].board, Some(board));
@@ -653,7 +549,7 @@ mod tests {
         let home = FixtureHome::new();
         let dir = tempfile::tempdir().unwrap();
         let panoptes = home.path("~/code/personal/panoptes");
-        let mut w = Harness::open(&home, dir.path());
+        let mut w = Harness::open(dir.path());
         for name in ["first", "second"] {
             w.act(Action::CreateProject {
                 name: name.into(),
@@ -686,52 +582,5 @@ mod tests {
         assert!(panoptes.exists(), "the folder is left alone");
         let saved = ProjectStore::open(dir.path().join("projects.json"));
         assert_eq!(saved.projects().len(), 1);
-    }
-
-    #[::core::prelude::v1::test]
-    fn the_next_poll_shows_a_touched_or_new_session_and_hides_idle_ones() {
-        let home = FixtureHome::new();
-        let dir = tempfile::tempdir().unwrap();
-        let panoptes = home.path("~/code/personal/panoptes");
-        let mut w = Harness::open(&home, dir.path());
-        w.act(Action::CreateProject {
-            name: "panoptes".into(),
-            folders: vec![panoptes.clone()],
-        });
-        let sessions =
-            |w: &mut Harness| w.read(|ws, _| ws.sidebar_model.projects[0].sessions.clone());
-        assert_eq!(state_of(&sessions(&mut w), "01a2510f"), None);
-
-        home.touch("01a2510f");
-        new_session(&home, "feedbeef", &panoptes.join("crates"));
-        w.link.poll();
-        w.settle();
-        let now = sessions(&mut w);
-        assert_eq!(state_of(&now, "01a2510f"), Some(SessionState::Running));
-        assert_eq!(state_of(&now, "feedbeef"), Some(SessionState::Running));
-    }
-
-    #[::core::prelude::v1::test]
-    fn the_running_backend_shows_a_new_session_within_four_seconds() {
-        let home = FixtureHome::new();
-        let dir = tempfile::tempdir().unwrap();
-        let backend = Backend::start(real_sources(&home, dir.path()), POLL_EVERY);
-        let next = |deadline: Instant| loop {
-            if let Some(update) = backend.try_recv() {
-                return Some(update.snapshot);
-            }
-            if Instant::now() > deadline {
-                return None;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        assert!(next(Instant::now() + Duration::from_secs(4)).is_some());
-        new_session(&home, "feedbeef", &home.path("~/code/personal/panoptes"));
-        let written = Instant::now();
-        let deadline = written + Duration::from_secs(4);
-        let seen = std::iter::from_fn(|| next(deadline))
-            .any(|s| state_of(&s.sessions, "feedbeef") == Some(SessionState::Running));
-        assert!(seen, "the new session appeared");
-        assert!(written.elapsed() < Duration::from_secs(4));
     }
 }

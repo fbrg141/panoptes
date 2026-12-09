@@ -1,4 +1,4 @@
-//! The sidebar: projects, their folder trees and their sessions, as the
+//! The sidebar: projects and their folder trees, as the
 //! prototype's `side()` draws them. It renders a [`SidebarModel`] and only
 //! dispatches actions; the store decides what changes.
 
@@ -7,42 +7,22 @@ use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use panoptes_core::model::{SessionInfo, SessionState};
 
 use crate::ds::{Button, Type as _};
 use crate::state::{Action, Dispatch, SidebarModel, SidebarProject, TreeRow};
 use crate::theme::{Palette, PaletteExt as _};
-use crate::views::status::status_mark;
 use crate::zoom::px;
 
 /// What the sidebar says before the first project.
 pub const EMPTY: &str = "No projects yet. Add one with +.";
 
-/// `n` and `word`, with an `s` unless `n` is one: "1 prompt", "3 prompts".
+/// `n` and `word`, with an `s` unless `n` is one: "1 folder", "3 folders".
 pub fn plural(n: u32, word: &str) -> String {
     if n == 1 {
         format!("{n} {word}")
     } else {
         format!("{n} {word}s")
     }
-}
-
-/// A project row's small print: "2 folders · 3 sessions".
-pub fn project_counts(folders: u32, sessions: u32) -> String {
-    format!(
-        "{} · {}",
-        plural(folders, "folder"),
-        plural(sessions, "session")
-    )
-}
-
-/// A session row's small print: "running · 24 prompts".
-pub fn session_detail(state: SessionState, prompts: u32) -> String {
-    let word = match state {
-        SessionState::Running => "running",
-        SessionState::Idle => "idle",
-    };
-    format!("{word} · {}", plural(prompts, "prompt"))
 }
 
 /// A tree row's left padding in px: 10, then 18 per level.
@@ -157,10 +137,7 @@ impl Sidebar {
                     .text_color(p.ink)
                     .child(project.name.to_uppercase()),
             )
-            .child(small(
-                project_counts(project.folder_count, project.session_count),
-                p,
-            ))
+            .child(small(plural(project.folder_count, "folder"), p))
             .on_click(move |_, window, cx| dispatch(Action::SelectProject(id.clone()), window, cx))
     }
 
@@ -229,48 +206,6 @@ fn git_badge(p: &Palette) -> Div {
         .child("git")
 }
 
-/// The state mark in front of a session row.
-fn session_mark(state: SessionState, size: f32) -> impl IntoElement {
-    status_mark(state, size)
-}
-
-fn session_row(session: &SessionInfo, p: &Palette) -> Div {
-    let selector = format!("sidebar-session-{}", session.id);
-    div()
-        .debug_selector(move || selector)
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .pl(px(24.))
-        .pr(px(14.))
-        .py(px(6.))
-        .text_color(p.ink_muted)
-        .child(session_mark(session.state, 18.))
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .child(div().t_body().truncate().child(session.title.clone()))
-                .child(small(
-                    session_detail(session.state, session.prompt_count),
-                    p,
-                )),
-        )
-}
-
-fn sub_header(p: &Palette) -> Div {
-    div()
-        .pt(px(8.))
-        .pr(px(14.))
-        .pb(px(2.))
-        .pl(px(24.))
-        .t_caption()
-        .text_color(p.ink_faint)
-        .child("SESSIONS")
-}
-
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
@@ -301,13 +236,7 @@ impl Render for Sidebar {
                 .flex()
                 .flex_col()
                 .children(project.tree.iter().map(|row| self.tree_row(row, &p)));
-            list = list
-                .child(self.project(project, &p))
-                .child(tree)
-                .when(!project.sessions.is_empty(), |list| {
-                    list.child(sub_header(&p))
-                })
-                .children(project.sessions.iter().map(|s| session_row(s, &p)));
+            list = list.child(self.project(project, &p)).child(tree);
         }
         list
     }
@@ -325,11 +254,12 @@ mod tests {
     use super::*;
     use crate::fixtures::{self, PANOPTES, PROTOTYPES};
 
-    fn node(path: &Path, folders: &[panoptes_core::model::KnownFolder]) -> TreeNode {
+    /// Both of the prototype project's folders are repositories.
+    fn node(path: &Path) -> TreeNode {
         TreeNode {
             path: path.to_path_buf(),
             name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            is_git: folders.iter().any(|f| f.path == path && f.is_git),
+            is_git: true,
             has_children: !fixtures::children(path).is_empty(),
         }
     }
@@ -355,23 +285,15 @@ mod tests {
         let project = &snapshot.projects[0];
         let mut tree = Vec::new();
         for folder in &project.folders {
-            rows(node(folder, &snapshot.folders), 0, expanded, &mut tree);
+            rows(node(folder), 0, expanded, &mut tree);
         }
-        let sessions: Vec<SessionInfo> = snapshot
-            .sessions
-            .iter()
-            .filter(|s| project.folders.iter().any(|f| s.cwd.starts_with(f)))
-            .cloned()
-            .collect();
         SidebarModel {
             projects: vec![SidebarProject {
                 id: project.id.clone(),
                 name: project.name.clone(),
                 folder_count: project.folders.len() as u32,
-                session_count: sessions.len() as u32,
                 current: true,
                 tree,
-                sessions,
             }],
         }
     }
@@ -428,15 +350,9 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn counts_are_pluralised() {
-        assert_eq!(plural(1, "prompt"), "1 prompt");
-        assert_eq!(plural(0, "session"), "0 sessions");
-        assert_eq!(project_counts(2, 3), "2 folders · 3 sessions");
-        assert_eq!(project_counts(1, 1), "1 folder · 1 session");
-        assert_eq!(
-            session_detail(SessionState::Running, 24),
-            "running · 24 prompts"
-        );
-        assert_eq!(session_detail(SessionState::Idle, 1), "idle · 1 prompt");
+        assert_eq!(plural(1, "folder"), "1 folder");
+        assert_eq!(plural(0, "folder"), "0 folders");
+        assert_eq!(plural(2, "folder"), "2 folders");
     }
 
     #[::core::prelude::v1::test]
@@ -459,7 +375,7 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn renders_projects_trees_and_sessions() {
+    fn renders_projects_and_trees() {
         let mut f = window(model(&[PANOPTES]));
         assert!(f.cx.debug_bounds("sidebar-empty").is_none());
         let project = f.bounds("sidebar-project-p1");
@@ -468,9 +384,6 @@ mod tests {
         let other = f.bounds(&format!("sidebar-tree-{PROTOTYPES}"));
         assert!(project.origin.y < root.origin.y);
         assert!(root.origin.y < child.origin.y && child.origin.y < other.origin.y);
-        let session = f.bounds("sidebar-session-01a255d6");
-        assert!(other.origin.y < session.origin.y);
-        f.bounds("status-running");
     }
 
     #[::core::prelude::v1::test]

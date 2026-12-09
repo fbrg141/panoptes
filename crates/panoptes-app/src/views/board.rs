@@ -18,7 +18,7 @@ use crate::zoom::px;
 pub const LABEL: &str = "VERIFICATION SET UP IN THE REPOSITORIES";
 /// What the confirm says before a project is removed.
 pub fn confirm_line(name: &str) -> String {
-    format!("Remove {name} from Panoptes? Its folders and Pi sessions stay as they are.")
+    format!("Remove {name} from Panoptes? Its folders stay as they are.")
 }
 
 /// The narrowest a column gets before the board scrolls sideways.

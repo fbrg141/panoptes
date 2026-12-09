@@ -5,6 +5,28 @@ record the change here. Entries marked superseded describe the product before
 the [watchroom pivot](#read-do-not-drive-the-watchroom); they stay for their
 reasons, and the code they describe is readable at the `pre-pivot` tag.
 
+## No session integration for now
+
+*Decided 2026-12-09. Narrows [Read, do not drive: the
+watchroom](#read-do-not-drive-the-watchroom).*
+
+Panoptes no longer reads agent sessions. The Pi adapter (`panoptes-pi`), the
+neutral session types (`panoptes-harness`), the folder index built from
+session folders, session ownership and counts, the sidebar's running
+sessions and the status dot are removed, with the fake Pi session folder in
+`fixtures/`. What is left is projects, their folder trees and each
+repository's check board.
+
+- **Why.** The check boards are the part worth building next; session
+  integration can come back once they prove useful, designed for what is
+  needed then rather than kept alive in the meantime.
+- **What changed for the user.** New project no longer lists the folders Pi
+  sessions ran in. Add folders (⌘O) opens the system folder picker instead.
+  The sidebar shows each project's folder count and tree, and nothing about
+  sessions.
+- **What stays.** The test fixtures, now the `panoptes-fixtures` crate.
+- **Where to find the old code.** The commit before this one.
+
 ## No visual identity
 
 *Decided 2026-12-09.*
@@ -18,9 +40,8 @@ branded .dmg window are removed.
   attention on what it shows.
 - **What it looks like now.** The system font, with the system monospace
   font for commands and paths; neutral greys that follow the system's light
-  or dark appearance; the platform's usual blue for primary actions. A
-  session's state is a plain dot: filled while it runs, an outline while it
-  is idle. The app uses macOS's generic icon and ships in a plain .dmg.
+  or dark appearance; the platform's usual blue for primary actions. The
+  app uses macOS's generic icon and ships in a plain .dmg.
 - **Where to find the old look.** The commit before this one;
   `git show <commit>^:crates/panoptes-app/assets/tokens.json` and so on.
 
@@ -233,7 +254,8 @@ upstream RPC addition; neither justifies coupling the core to Node.
 
 ## Keep a neutral harness boundary
 
-*Decided 2026-11-04.*
+*Decided 2026-11-04. Superseded by [No session integration for
+now](#no-session-integration-for-now): there are no harness crates left.*
 
 Panoptes may support other harnesses later. The app and core therefore use
 `panoptes-harness` types for sessions, messages, blocks, questions and events;

@@ -8,9 +8,9 @@ use crate::state::{Action, Dispatch};
 use crate::theme::PaletteExt as _;
 use crate::zoom::px;
 
-/// What the hero explains, word for word from the prototype.
-pub const PARAGRAPH: &str = "A project is the folders your agents work in. Pi sessions that run \
-inside them show up here. Panoptes only reads them, it never changes anything.";
+/// What the hero explains.
+pub const PARAGRAPH: &str = "A project is the folders your agents work in. The checks each \
+repository runs on itself show up here. Panoptes only reads them, it never changes anything.";
 
 /// The hero's headline: start one when there are none, else pick one.
 pub fn headline(has_projects: bool) -> &'static str {

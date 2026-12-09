@@ -177,7 +177,7 @@ fn local_call(command: &str) -> Option<PathBuf> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use panoptes_harness::fixtures;
+    use panoptes_fixtures as fixtures;
 
     use super::*;
 

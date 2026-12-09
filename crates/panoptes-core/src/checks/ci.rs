@@ -306,7 +306,7 @@ fn indent_of(line: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panoptes_harness::fixtures::{fixtures_dir, repo};
+    use panoptes_fixtures::{fixtures_dir, repo};
 
     fn expected(name: &str) -> Vec<CheckFinding> {
         let path = fixtures_dir().join(format!("findings/{name}.json"));

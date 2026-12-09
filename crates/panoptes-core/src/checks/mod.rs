@@ -75,7 +75,7 @@ pub fn normalize_command(command: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panoptes_harness::fixtures;
+    use panoptes_fixtures as fixtures;
 
     #[test]
     fn the_panoptes_repo_scans_to_the_expected_board() {

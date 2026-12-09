@@ -1,6 +1,6 @@
 [package]
 name = "panoptes-core"
-description = "The Panoptes backend: read-only scanners over repositories and agent sessions, with no UI dependency"
+description = "The Panoptes backend: read-only scanners over repositories, with no UI dependency"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,7 @@ publish.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-panoptes-harness.workspace = true
 
 [dev-dependencies]
-panoptes-harness = { workspace = true, features = ["fixtures"] }
-proptest.workspace = true
+panoptes-fixtures.workspace = true
 tempfile = "3"

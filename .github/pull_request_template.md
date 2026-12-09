@@ -22,7 +22,7 @@ Write N/A for backend-only PRs. -->
 
 ## Compatibility and risk
 
-<!-- Note effects on existing sessions, projects, and the project store; rollout
+<!-- Note effects on existing projects and the project store; rollout
 or rollback concerns; and any remaining risk. Write N/A if none. -->
 
 ## Definition of done
@@ -34,8 +34,7 @@ item N/A with a short reason instead of leaving an applicable item unchecked. --
 - [ ] Behavior changes have automated tests, including relevant regression, failure, and boundary cases.
 - [ ] `sh scripts/check.sh` passes locally; its result is recorded under Verification.
 - [ ] User-facing behavior was exercised manually on macOS, including accessibility and visual states where relevant.
-- [ ] Pi adapter changes were tried against a real Pi session folder; otherwise this is N/A.
 - [ ] Project store changes keep reading existing `projects.json` files; otherwise this is N/A.
-- [ ] Panoptes still only reads, and harness-neutral boundaries, the frozen contracts and the theme in `theme.rs` remain intact.
+- [ ] Panoptes still only reads, and the frozen contracts and the theme in `theme.rs` remain intact.
 - [ ] User docs, developer docs, and shortcuts are updated where behavior or workflows changed.
 - [ ] No secrets, prompt/file contents in event logs, debug leftovers, or unrelated generated artifacts are included.

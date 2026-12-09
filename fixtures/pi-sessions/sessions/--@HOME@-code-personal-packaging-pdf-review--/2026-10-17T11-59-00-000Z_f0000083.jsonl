@@ -1,3 +1,0 @@
-{"type":"session","version":3,"id":"f0000083","timestamp":"2026-10-17T11:59:00.000Z","cwd":"@HOME@/code/personal/packaging-pdf-review"}
-{"type":"message","id":"f0000083-u0","parentId":null,"timestamp":"2026-10-17T11:59:00.000Z","message":{"role":"user","content":[{"type":"text","text":"older work in packaging-pdf-review"}]}}
-{"type":"message","id":"f0000083-a0","parentId":"f0000083-u0","timestamp":"2026-10-17T11:59:30.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}

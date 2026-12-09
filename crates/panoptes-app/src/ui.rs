@@ -104,14 +104,12 @@ mod tests {
     use std::rc::Rc;
 
     use gpui_kit::*;
-    use panoptes_core::model::SessionState;
 
     use crate::state::{Action, Dispatch};
-    use crate::views::status::status_mark;
     use crate::views::welcome::welcome;
 
-    /// The shell as `main.rs` opens it, with a running and an idle state mark in
-    /// the sidebar and, optionally, a toast.
+    /// The shell as `main.rs` opens it, with an empty sidebar and,
+    /// optionally, a toast.
     struct Root {
         focus: FocusHandle,
         dispatch: Dispatch,
@@ -120,9 +118,7 @@ mod tests {
 
     impl Render for Root {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let sidebar = div()
-                .child(status_mark(SessionState::Running, 18.))
-                .child(status_mark(SessionState::Idle, 18.));
+            let sidebar = div();
             let main = welcome(false, self.dispatch.clone(), cx);
             super::shell(
                 "projects",
@@ -186,15 +182,6 @@ mod tests {
         assert_eq!(main.origin.x, sidebar.size.width);
         assert!(main.contains(&f.bounds("welcome-new-project").center()));
         assert!(f.cx.debug_bounds("toast").is_none());
-    }
-
-    #[::core::prelude::v1::test]
-    fn the_state_marks_render_running_and_idle() {
-        let mut f = window(None);
-        let running = f.bounds("status-running");
-        assert_eq!(running.size, size(px(18.), px(18.)));
-        let idle = f.bounds("status-idle");
-        assert_eq!(idle.size, size(px(18.), px(18.)));
     }
 
     #[::core::prelude::v1::test]

@@ -1,10 +1,10 @@
 # Fixtures
 
-Test data for every crate. Rust tests reach it through
-`panoptes_harness::fixtures`. Read it in place; never write into it.
+Test data for every crate. Rust tests reach it through the
+`panoptes-fixtures` crate. Read it in place; never write into it.
 
-- `pi-sessions/`: a fake Pi session folder made by `generate.py` from the
-  prototype's data; `manifest.json` says what it holds.
+- `home.json`: the fake home folder `FixtureHome` builds: folders,
+  directories inside them and the repositories copied in.
 - `repos/`: repositories to scan.
 - `findings/`: the expected scanner, script-reader and alias output per
   repository.

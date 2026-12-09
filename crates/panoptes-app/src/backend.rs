@@ -8,9 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use panoptes_core::model::{
-    CheckBoard, KnownFolder, Project, ProjectId, SessionInfo, SessionSource, Snapshot,
-};
+use panoptes_core::model::{CheckBoard, Project, ProjectId, Snapshot};
 
 /// Where projects are kept. The wire-up backs it with the project store.
 pub trait ProjectRepo: Send {
@@ -18,20 +16,15 @@ pub trait ProjectRepo: Send {
     fn load(&mut self) -> Vec<Project>;
     /// Saves a new project and returns it.
     fn add(&mut self, name: &str, folders: Vec<PathBuf>) -> Result<Project, String>;
-    /// Forgets a project. Its folders and sessions are left as they are.
+    /// Forgets a project. Its folders are left as they are.
     fn remove(&mut self, id: &ProjectId) -> Result<(), String>;
 }
-
-/// Builds the folder index from every session.
-pub type FolderIndexer = Box<dyn Fn(&[SessionInfo]) -> Vec<KnownFolder> + Send>;
 
 /// Builds one repository's check board.
 pub type BoardBuilder = Box<dyn Fn(&Path) -> CheckBoard + Send>;
 
 /// Everything the backend reads, injected so tests can fake it.
 pub struct Sources {
-    pub sessions: Box<dyn SessionSource>,
-    pub folders: FolderIndexer,
     pub boards: BoardBuilder,
     pub projects: Box<dyn ProjectRepo>,
 }
@@ -117,8 +110,6 @@ impl Poller {
 
     /// Rescans everything and returns the whole snapshot.
     pub fn poll(&mut self) -> Snapshot {
-        let sessions = self.sources.sessions.scan();
-        let folders = (self.sources.folders)(&sessions);
         let repos = repos(&self.projects);
         self.boards.retain(|repo, _| repos.contains(repo));
         for repo in repos {
@@ -133,8 +124,6 @@ impl Poller {
             }
         }
         Snapshot {
-            folders,
-            sessions,
             projects: self.projects.clone(),
             boards: self
                 .boards
@@ -216,14 +205,6 @@ pub(crate) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct FakeSessions;
-
-    impl SessionSource for FakeSessions {
-        fn scan(&mut self) -> Vec<SessionInfo> {
-            crate::fixtures::sessions()
-        }
-    }
-
     /// Projects kept in memory.
     struct MemoryProjects(Vec<Project>);
 
@@ -260,8 +241,6 @@ pub(crate) mod tests {
     /// file `hook` in each repository.
     pub(crate) fn fake_sources(projects: Vec<Project>, builds: Arc<AtomicUsize>) -> Sources {
         Sources {
-            sessions: Box::new(FakeSessions),
-            folders: Box::new(|_| crate::fixtures::folders()),
             boards: Box::new(move |repo| {
                 builds.fetch_add(1, Ordering::SeqCst);
                 CheckBoard {
@@ -298,8 +277,6 @@ pub(crate) mod tests {
 
         let snapshot = poller.poll();
         assert_eq!(snapshot.boards.keys().collect::<Vec<_>>(), [&repo]);
-        assert_eq!(snapshot.sessions, crate::fixtures::sessions());
-        assert_eq!(snapshot.folders, crate::fixtures::folders());
         poller.poll();
         assert_eq!(builds.load(Ordering::SeqCst), 1, "nothing changed");
 

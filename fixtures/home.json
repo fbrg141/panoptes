@@ -1,0 +1,155 @@
+{
+  "about": "The fixture home folder FixtureHome builds: folders (with .git for repositories), the directories inside some of them (a trailing * marks a repository) and the fixture repositories copied in. Paths start with ~ for the home folder.",
+  "folders": [
+    {
+      "path": "~/code/brenock",
+      "git": false
+    },
+    {
+      "path": "~/code/brenock/brenock.one.prototypes",
+      "git": true
+    },
+    {
+      "path": "~",
+      "git": false
+    },
+    {
+      "path": "~/code/personal/panoptes",
+      "git": true
+    },
+    {
+      "path": "~/code",
+      "git": false
+    },
+    {
+      "path": "~/.config/rex",
+      "git": false
+    },
+    {
+      "path": "~/code/brenock/brenock.tenant",
+      "git": true
+    },
+    {
+      "path": "~/Downloads/migration-plan",
+      "git": false
+    },
+    {
+      "path": "~/code/brenock/brenock.shared",
+      "git": true
+    },
+    {
+      "path": "~/code/personal/vencanja-frontend",
+      "git": true
+    },
+    {
+      "path": "~/code/personal/pi-hooks",
+      "git": true
+    },
+    {
+      "path": "~/code/personal/packaging-pdf-review",
+      "git": true
+    },
+    {
+      "path": "~/code/brenock/brenock.vendor",
+      "git": true
+    },
+    {
+      "path": "~/code/personal/mnemos",
+      "git": true
+    },
+    {
+      "path": "~/code/brenock/brenock.admin",
+      "git": true
+    },
+    {
+      "path": "~/code/agents",
+      "git": true
+    },
+    {
+      "path": "~/code/brenock/port-classification",
+      "git": false
+    },
+    {
+      "path": "~/code/movarok/port-classification",
+      "git": true
+    },
+    {
+      "path": "~/code/personal/tomato-cli",
+      "git": true
+    },
+    {
+      "path": "~/code/personal",
+      "git": false
+    },
+    {
+      "path": "~/code/personal/csrnet-mcnn-crowd-counting",
+      "git": true
+    },
+    {
+      "path": "~/code/personal/exTransact",
+      "git": true
+    },
+    {
+      "path": "~/code/personal/prezentacija",
+      "git": false
+    },
+    {
+      "path": "~/Desktop",
+      "git": false
+    },
+    {
+      "path": "~/code/movarok/agent-mock-service",
+      "git": true
+    },
+    {
+      "path": "~/code/movarok/ams-experiment",
+      "git": false
+    }
+  ],
+  "dirs": {
+    "~/code/personal/panoptes": [
+      ".githooks",
+      ".github/workflows",
+      "crates/panoptes-app",
+      "crates/panoptes-claude",
+      "crates/panoptes-core",
+      "crates/panoptes-harness",
+      "crates/panoptes-pi",
+      "docs",
+      "packages/design-system",
+      "scripts",
+      "src-tauri",
+      "node_modules/left-pad",
+      "target/debug"
+    ],
+    "~/code/brenock/brenock.one.prototypes": [
+      ".claude",
+      ".evals",
+      "docs",
+      "prototypes",
+      "src"
+    ],
+    "~/code/brenock": [
+      ".agents",
+      "brenock.admin*",
+      "brenock.core",
+      "brenock.one.prototypes*",
+      "brenock.shared*",
+      "brenock.tenant*",
+      "brenock.vendor*",
+      "c4docs*",
+      "code-audit",
+      "docs-ui-audit",
+      "enterprise.essentials",
+      "enterprise.identity",
+      "enterprise.taskify",
+      "migration-plan",
+      "notes",
+      "port-classification",
+      "shared"
+    ]
+  },
+  "repos": {
+    "~/code/personal/panoptes": "panoptes"
+  }
+}

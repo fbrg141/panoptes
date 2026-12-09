@@ -1,5 +1,5 @@
 //! The app's shared components: buttons, keyboard hints, tooltips,
-//! checkboxes, inputs and the session status dot.
+//! checkboxes and inputs.
 
 use std::rc::Rc;
 
@@ -415,20 +415,6 @@ impl Render for Tooltip {
             .whitespace_nowrap()
             .child(self.label.clone())
     }
-}
-
-// --- Status ----------------------------------------------------------------
-
-/// A plain status dot: filled in `color`, or an outline when `filled` is
-/// false.
-pub fn status_dot(size: f32, color: Hsla, filled: bool) -> Div {
-    let dot = div()
-        .flex_none()
-        .size(px(size))
-        .rounded_full()
-        .border_1()
-        .border_color(color);
-    if filled { dot.bg(color) } else { dot }
 }
 
 // --- Checkbox --------------------------------------------------------------

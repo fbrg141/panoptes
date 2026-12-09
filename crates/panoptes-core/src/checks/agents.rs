@@ -228,7 +228,7 @@ fn finding(file: &Path, command: String, index: usize, note: Option<String>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panoptes_harness::fixtures;
+    use panoptes_fixtures as fixtures;
 
     fn expected(name: &str) -> Vec<CheckFinding> {
         let path = fixtures::fixtures_dir()

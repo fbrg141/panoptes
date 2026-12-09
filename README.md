@@ -1,36 +1,31 @@
 # Panoptes
 
-A read-only watchroom for your coding agents: every Pi session and every
+A read-only watchroom for the repositories your coding agents work in: every
 check your repositories already run, per project, in one window. macOS 13+,
 MIT licensed, early.
 
 ## What it is
 
-Panoptes is a small macOS app that watches the
-[Pi](https://github.com/earendil-works/pi) coding agent work across your
-projects. It reads two things:
+Panoptes is a small macOS app that shows, per project, **the checks each
+repository already runs on itself**: its git hooks, its CI workflows, the
+commands its agent docs (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`) tell an
+agent to run, and the `test`, `lint` and `typecheck` scripts in its
+`package.json` or `Makefile`.
 
-- **Pi's sessions**, straight from Pi's own session files: which are running
-  right now, which are idle, where each one ran and how many prompts it took.
-- **The checks each repository already runs on itself**: its git hooks, its
-  CI workflows, the commands its agent docs (`AGENTS.md`, `CLAUDE.md`,
-  `.cursor/rules`) tell an agent to run, and the `test`, `lint` and
-  `typecheck` scripts in its `package.json` or `Makefile`.
-
-It shows them per project. Panoptes **only reads**: it never starts, drives
-or changes an agent, a repository or a check. Sessions stay Pi's files and
-checks stay the repository's own; the one file Panoptes writes is its list of
-projects. ([Why it's built this way](docs/decisions.md#read-do-not-drive-the-watchroom).)
+Panoptes **only reads**: it never starts, drives or changes an agent, a
+repository or a check. Checks stay the repository's own; the one file
+Panoptes writes is its list of projects
+([why it's built this way](docs/decisions.md#read-do-not-drive-the-watchroom)).
+It does not read agent sessions for now
+([why](docs/decisions.md#no-session-integration-for-now)).
 
 ## What you see
 
-- **A project is a set of folders.** New project (⌘N) offers every folder a
-  Pi session ever started in, with its session count and the last day it was
-  active. Check one or more, name it, and ⌘↵ creates it.
-- **The sidebar.** Your projects with their folder and session counts. Under
-  the current one, its folder tree (repositories carry a `git` badge) and its
-  Pi sessions, each with a status dot: filled (running) while its session
-  file changed in the last 20 seconds, an outline (idle) otherwise.
+- **A project is a set of folders.** In New project (⌘N), Add folders (⌘O)
+  opens the system folder picker. Every folder you pick is listed and
+  checked; name the project and ⌘↵ creates it.
+- **The sidebar.** Your projects with their folder counts, and under each
+  its folder tree (repositories carry a `git` badge).
 - **The check board.** One board per repository in the project: the checks
   found there, in columns by category (style, types, tests, build, security,
   history, runtime), each card with its name, command, what it does and the
@@ -42,11 +37,7 @@ files it was read from changes.
 
 ## Install
 
-You need macOS 13 or later and [Pi](https://github.com/earendil-works/pi)
-sessions to look at. Panoptes never runs `pi`; it reads the session folder
-Pi writes (`~/.pi/agent/sessions` by default, or wherever
-`PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR` or Pi's `sessionDir`
-setting puts it).
+You need macOS 13 or later.
 
 ### Build from source
 
@@ -103,8 +94,8 @@ test, the commit-message tests, the escape-route check (no TODOs, lint
 suppressions or skipped tests) and the read-only check (no process started
 and no file written outside the project store). The pre-push hook and CI run
 it too; the pre-commit hook scans staged changes for secrets with gitleaks.
-Tests run against fake Pi sessions and fixture repositories in `fixtures/`,
-never against a real Pi or your home folder.
+Tests run against a fake home folder and fixture repositories in
+`fixtures/`, never against your home folder.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/),
 for example `feat(app): show a repository check board`. The `commit-msg`
@@ -117,14 +108,10 @@ hook checks the format and subject length; `.gitmessage.txt` explains the conven
 
 | Path | What it is |
 |---|---|
-| `crates/panoptes-harness` | Neutral session types (`SessionInfo`, `SessionState`, `SessionSource`) and the shared test fixtures |
-| `crates/panoptes-pi` | The Pi adapter: finds Pi's session folder and reads its session files |
-| `crates/panoptes-core` | Everything without a UI: the model, the folder index, ownership, folder trees, the project store and `checks/` (the read-only check scanners and board) |
+| `crates/panoptes-core` | Everything without a UI: the model, project counts, folder trees, the project store and `checks/` (the read-only check scanners and board) |
 | `crates/panoptes-app` | The GPUI app: state and the polling loop, colours and fonts (`theme.rs`), shared components (`ds.rs`) and `views/` |
-| `fixtures/` | Fake Pi sessions, fixture repositories and the expected scanner output and board |
-
-Only Pi is supported. The app sees only the neutral session types, so
-another agent needs a new adapter crate and nothing else.
+| `crates/panoptes-fixtures` | The shared test fixtures (a dev-dependency only) |
+| `fixtures/` | The fake home's layout, fixture repositories and the expected scanner output and board |
 
 ### Releasing
 
@@ -148,7 +135,7 @@ check the Open Anyway flow, then attach the .dmg to a GitHub release tagged
 
 Bug reports are welcome: please
 [open an issue](https://github.com/fbrg141/panoptes/issues) with what you did,
-what you expected and your Pi version.
+what you expected and your macOS version.
 
 ## License
 

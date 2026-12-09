@@ -219,7 +219,7 @@ fn summarize(columns: &[(Category, Vec<Check>)]) -> BoardSummary {
 mod tests {
     use super::*;
     use crate::model::ScriptStep;
-    use panoptes_harness::fixtures;
+    use panoptes_fixtures as fixtures;
     use serde_json::Value;
 
     /// The script reader and alias resolver the fixture findings record.

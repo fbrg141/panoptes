@@ -1,3 +1,0 @@
-{"type":"session","version":3,"id":"f000010c","timestamp":"2026-07-24T11:59:00.000Z","cwd":"@HOME@/code/movarok/agent-mock-service"}
-{"type":"message","id":"f000010c-u0","parentId":null,"timestamp":"2026-07-24T11:59:00.000Z","message":{"role":"user","content":[{"type":"text","text":"older work in agent-mock-service"}]}}
-{"type":"message","id":"f000010c-a0","parentId":"f000010c-u0","timestamp":"2026-07-24T11:59:30.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}

@@ -2,7 +2,7 @@
 # Read-only check. Panoptes reads; it never starts a process or writes a
 # file, except the project store. Fails when Rust source outside
 # crates/panoptes-core/src/store.rs and the shared test fixtures
-# (crates/panoptes-harness/src/fixtures.rs) names a process or a
+# (crates/panoptes-fixtures/src/lib.rs) names a process or a
 # file-writing call. Test code is exempt: a file is read only up to its
 # first `#[cfg(test)]` line, and `tests/` folders and `*_tests.rs` files
 # are skipped.
@@ -18,7 +18,7 @@ pattern='process::(\{[^}]*)?Command|Command::new|tokio::process|fs::write|File::
 found=0
 for file in $(find crates -path '*/src/*' -name '*.rs' ! -name '*_tests.rs' ! -path '*/tests/*' | sort); do
     case "$file" in
-        crates/panoptes-core/src/store.rs | crates/panoptes-harness/src/fixtures.rs) continue ;;
+        crates/panoptes-core/src/store.rs | crates/panoptes-fixtures/src/lib.rs) continue ;;
     esac
     hits=$(awk '/^[[:space:]]*#\[cfg\(test\)\]/ { exit } { printf "%d:%s\n", NR, $0 }' "$file" |
         grep -E "$pattern" || true)

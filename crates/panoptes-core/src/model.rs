@@ -1,29 +1,11 @@
 //! The shared contract every part of Panoptes codes against. Frozen: a
 //! change goes through the integrator on `main`, never through a task
 //! branch. Each type's rules are pinned by its tests against `fixtures/`.
-//!
-//! The session types live in `panoptes-harness` so the Pi adapter can
-//! implement [`SessionSource`] without depending on this crate; they are
-//! re-exported here so every other crate reads one model.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-
-pub use panoptes_harness::{SessionInfo, SessionSource, SessionState};
-
-/// A folder some Pi session started in, from the folder index.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KnownFolder {
-    pub path: PathBuf,
-    /// How many sessions ever started in exactly this folder.
-    pub session_count: u32,
-    /// The newest of those sessions' `updated_at`, Unix milliseconds.
-    pub last_active: i64,
-    /// Whether the folder is a git repository (`.git` directory or file).
-    pub is_git: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ProjectId(pub String);
@@ -160,9 +142,6 @@ pub struct CheckBoard {
 /// Everything the UI shows, sent whole by the backend on every poll.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Snapshot {
-    /// Newest first.
-    pub folders: Vec<KnownFolder>,
-    pub sessions: Vec<SessionInfo>,
     pub projects: Vec<Project>,
     /// Keyed by repository path.
     pub boards: BTreeMap<PathBuf, CheckBoard>,
@@ -171,7 +150,7 @@ pub struct Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panoptes_harness::fixtures::fixtures_dir;
+    use panoptes_fixtures::fixtures_dir;
 
     #[test]
     fn the_expected_panoptes_board_reads_as_a_board() {

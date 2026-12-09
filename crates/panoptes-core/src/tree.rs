@@ -72,7 +72,7 @@ fn is_listable(name: &str, entry: &DirEntry) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panoptes_harness::fixtures::FixtureHome;
+    use panoptes_fixtures::FixtureHome;
 
     fn names(nodes: &[TreeNode]) -> Vec<&str> {
         nodes.iter().map(|node| node.name.as_str()).collect()

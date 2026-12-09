@@ -18,13 +18,11 @@ path = "src/main.rs"
 [dependencies]
 serde_json.workspace = true
 panoptes-core.workspace = true
-panoptes-harness.workspace = true
-panoptes-pi.workspace = true
 # GPUI is pre-1.0 and breaks often: pin exactly and upgrade on purpose.
 gpui-kit = "=0.10.0"
 
 [dev-dependencies]
-panoptes-harness = { workspace = true, features = ["fixtures"] }
+panoptes-fixtures.workspace = true
 # Headless windows, so tests can drive real views with keystrokes. This is
 # the GPUI engine gpui-kit itself uses, pinned with it; only its test
 # platform is added.

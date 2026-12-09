@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::{App, Window};
-use panoptes_core::model::{CheckBoard, KnownFolder, ProjectId, SessionInfo, TreeNode};
+use panoptes_core::model::{CheckBoard, ProjectId, TreeNode};
 
 /// Everything the user can ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +29,8 @@ pub enum Action {
     AskRemoveProject(ProjectId),
     /// Cancel on the confirm, or Esc.
     CancelRemoveProject,
-    /// Remove on the confirm: Panoptes forgets the project. Its folders and
-    /// sessions are left as they are.
+    /// Remove on the confirm: Panoptes forgets the project. Its folders are
+    /// left as they are.
     RemoveProject(ProjectId),
 }
 
@@ -57,14 +57,11 @@ pub struct SidebarProject {
     pub id: ProjectId,
     pub name: String,
     pub folder_count: u32,
-    pub session_count: u32,
     /// The project the main area shows.
     pub current: bool,
     /// The project's folder trees, flattened in display order: each project
     /// folder at depth 0, then the children of every expanded row.
     pub tree: Vec<TreeRow>,
-    /// The running sessions that belong to the project, newest first.
-    pub sessions: Vec<SessionInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,21 +69,6 @@ pub struct TreeRow {
     pub node: TreeNode,
     pub depth: u32,
     pub expanded: bool,
-}
-
-/// Counts the sessions that ran inside a set of folders.
-pub type SessionCounter = Rc<dyn Fn(&[PathBuf]) -> u32>;
-
-/// The new-project view. The view keeps its own query, checked
-/// folders and name, and dispatches [`Action::CreateProject`].
-#[derive(Clone)]
-pub struct NewProjectModel {
-    /// Every folder a Pi session ran in, newest first.
-    pub folders: Vec<KnownFolder>,
-    /// Now, Unix milliseconds, for "today" and "yesterday".
-    pub now: i64,
-    /// How many sessions already ran inside these folders (the live line).
-    pub count_sessions: SessionCounter,
 }
 
 /// The project page.
