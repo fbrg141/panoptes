@@ -25,6 +25,13 @@ pub enum Action {
     SelectProject(ProjectId),
     /// Expand or collapse a folder in the sidebar tree.
     ToggleTree(PathBuf),
+    /// Remove project on the project page: ask to confirm first.
+    AskRemoveProject(ProjectId),
+    /// Cancel on the confirm, or Esc.
+    CancelRemoveProject,
+    /// Remove on the confirm: Panoptes forgets the project. Its folders and
+    /// sessions are left as they are.
+    RemoveProject(ProjectId),
 }
 
 /// How a view sends an [`Action`].
@@ -85,11 +92,14 @@ pub struct NewProjectModel {
 /// The project page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectPage {
+    pub id: ProjectId,
     pub name: String,
     pub folder_count: u32,
     pub repo_count: u32,
     /// One board per project folder, in the project's folder order.
     pub boards: Vec<FolderBoard>,
+    /// The user asked to remove the project and has not confirmed yet.
+    pub confirm_remove: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

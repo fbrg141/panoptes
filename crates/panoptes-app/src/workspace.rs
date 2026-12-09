@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use panoptes_core::checks::scan_repo;
-use panoptes_core::model::{Project, SessionSource, SessionState, Snapshot, TreeNode};
+use panoptes_core::model::{Project, ProjectId, SessionSource, SessionState, Snapshot, TreeNode};
 use panoptes_core::ownership::{counts, sessions_of};
 use panoptes_core::store::ProjectStore;
 use panoptes_core::{folders, tree};
@@ -42,6 +42,10 @@ impl ProjectRepo for StoredProjects {
         self.0
             .add(name, folders, now_ms())
             .map_err(|error| format!("{error:#}"))
+    }
+
+    fn remove(&mut self, id: &ProjectId) -> Result<(), String> {
+        self.0.remove(id).map_err(|error| format!("{error:#}"))
     }
 }
 
@@ -169,6 +173,7 @@ pub fn new_project_model(snapshot: &Snapshot, home: &Path, now: i64) -> NewProje
 pub fn page_model(project: &Project, snapshot: &Snapshot, home: &Path) -> ProjectPage {
     let counts = counts(project, &snapshot.sessions, home);
     ProjectPage {
+        id: project.id.clone(),
         name: project.name.clone(),
         folder_count: counts.folders,
         repo_count: counts.repos,
@@ -180,6 +185,7 @@ pub fn page_model(project: &Project, snapshot: &Snapshot, home: &Path) -> Projec
                 board: snapshot.boards.get(folder).cloned(),
             })
             .collect(),
+        confirm_remove: false,
     }
 }
 
@@ -270,7 +276,10 @@ impl Workspace {
                 .projects
                 .iter()
                 .find(|p| &p.id == id)
-                .map(|p| page_model(p, &state.snapshot, &self.home)),
+                .map(|p| ProjectPage {
+                    confirm_remove: state.confirm_remove.as_ref() == Some(&p.id),
+                    ..page_model(p, &state.snapshot, &self.home)
+                }),
             _ => None,
         };
         if state.screen == Screen::NewProject {
@@ -311,7 +320,7 @@ impl Render for Workspace {
         let has_projects = !state.snapshot.projects.is_empty();
         let main = match (&self.new_project, &self.page) {
             (Some(view), _) => view.clone().into_any_element(),
-            (None, Some(page)) => project_page(page, cx).into_any_element(),
+            (None, Some(page)) => project_page(page, self.dispatch.clone(), cx).into_any_element(),
             (None, None) => welcome(has_projects, self.dispatch.clone(), cx).into_any_element(),
         };
         ui::shell(
@@ -450,7 +459,13 @@ mod tests {
         let mut repo = StoredProjects(ProjectStore::open(path.clone()));
         let project = repo.add("One", vec![PathBuf::from(PANOPTES)]).unwrap();
         assert!(repo.add("  ", Vec::new()).is_err());
-        assert_eq!(StoredProjects(ProjectStore::open(path)).load(), [project]);
+        assert_eq!(
+            StoredProjects(ProjectStore::open(path.clone())).load(),
+            std::slice::from_ref(&project)
+        );
+        repo.remove(&project.id).unwrap();
+        assert!(repo.remove(&project.id).is_err());
+        assert!(StoredProjects(ProjectStore::open(path)).load().is_empty());
     }
 
     /// A backend that polls on the test's thread, when the test asks.
@@ -465,7 +480,7 @@ mod tests {
             let snapshot = self.poller.borrow_mut().poll();
             let update = Update {
                 snapshot,
-                created: None,
+                outcome: None,
             };
             self.waiting.borrow_mut().push_back(update);
         }
@@ -473,11 +488,11 @@ mod tests {
 
     impl Link for SyncLink {
         fn send(&self, command: Command) {
-            let created = Some(self.poller.borrow_mut().run(command));
+            let outcome = Some(self.poller.borrow_mut().run(command));
             let snapshot = self.poller.borrow_mut().poll();
             self.waiting
                 .borrow_mut()
-                .push_back(Update { snapshot, created });
+                .push_back(Update { snapshot, outcome });
         }
 
         fn try_recv(&self) -> Option<Update> {
@@ -631,6 +646,46 @@ mod tests {
         let mut board: panoptes_core::model::CheckBoard = serde_json::from_str(&text).unwrap();
         board.repo = panoptes;
         assert_eq!(page.boards[0].board, Some(board));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_confirmed_remove_forgets_the_project_and_shows_the_next() {
+        let home = FixtureHome::new();
+        let dir = tempfile::tempdir().unwrap();
+        let panoptes = home.path("~/code/personal/panoptes");
+        let mut w = Harness::open(&home, dir.path());
+        for name in ["first", "second"] {
+            w.act(Action::CreateProject {
+                name: name.into(),
+                folders: vec![panoptes.clone()],
+            });
+        }
+        let ids = |w: &mut Harness| {
+            w.read(|ws, cx| {
+                let state = &ws.store.read(cx).state;
+                state
+                    .snapshot
+                    .projects
+                    .iter()
+                    .map(|p| p.id.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        let second = ids(&mut w)[1].clone();
+        w.act(Action::AskRemoveProject(second.clone()));
+        assert!(w.read(|ws, _| ws.page.as_ref().unwrap().confirm_remove));
+        w.act(Action::RemoveProject(second));
+        let first = ids(&mut w);
+        assert_eq!(first.len(), 1);
+        let (page, toast) = w.read(|ws, cx| {
+            let toast = ws.store.read(cx).state.toast.clone().unwrap().text;
+            (ws.page.clone().unwrap(), toast)
+        });
+        assert_eq!((page.name.as_str(), page.confirm_remove), ("first", false));
+        assert_eq!(toast, "Removed second");
+        assert!(panoptes.exists(), "the folder is left alone");
+        let saved = ProjectStore::open(dir.path().join("projects.json"));
+        assert_eq!(saved.projects().len(), 1);
     }
 
     #[::core::prelude::v1::test]

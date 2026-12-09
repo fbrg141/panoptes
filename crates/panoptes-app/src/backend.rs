@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use panoptes_core::model::{
-    CheckBoard, KnownFolder, Project, SessionInfo, SessionSource, Snapshot,
+    CheckBoard, KnownFolder, Project, ProjectId, SessionInfo, SessionSource, Snapshot,
 };
 
 /// Where projects are kept. The wire-up backs it with the project store.
@@ -18,6 +18,8 @@ pub trait ProjectRepo: Send {
     fn load(&mut self) -> Vec<Project>;
     /// Saves a new project and returns it.
     fn add(&mut self, name: &str, folders: Vec<PathBuf>) -> Result<Project, String>;
+    /// Forgets a project. Its folders and sessions are left as they are.
+    fn remove(&mut self, id: &ProjectId) -> Result<(), String>;
 }
 
 /// Builds the folder index from every session.
@@ -38,6 +40,15 @@ pub struct Sources {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     CreateProject { name: String, folders: Vec<PathBuf> },
+    RemoveProject(ProjectId),
+}
+
+/// What a command did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Created(Result<Project, String>),
+    /// The removed project's name, or why it could not be removed.
+    Removed(Result<String, String>),
 }
 
 /// One message from the backend: the snapshot, and the outcome of a command
@@ -45,7 +56,7 @@ pub enum Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
     pub snapshot: Snapshot,
-    pub created: Option<Result<Project, String>>,
+    pub outcome: Option<Outcome>,
 }
 
 /// The app's end of a backend, so the store can be driven by a fake.
@@ -81,14 +92,27 @@ impl Poller {
     }
 
     /// Runs a command against the sources.
-    pub fn run(&mut self, command: Command) -> Result<Project, String> {
-        match command {
+    pub fn run(&mut self, command: Command) -> Outcome {
+        let outcome = match command {
             Command::CreateProject { name, folders } => {
-                let project = self.sources.projects.add(&name, folders)?;
-                self.projects = self.sources.projects.load();
-                Ok(project)
+                Outcome::Created(self.sources.projects.add(&name, folders))
             }
-        }
+            Command::RemoveProject(id) => {
+                let name = self
+                    .projects
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.name.clone());
+                Outcome::Removed(
+                    self.sources
+                        .projects
+                        .remove(&id)
+                        .map(|()| name.unwrap_or_default()),
+                )
+            }
+        };
+        self.projects = self.sources.projects.load();
+        outcome
     }
 
     /// Rescans everything and returns the whole snapshot.
@@ -171,13 +195,13 @@ impl Link for Backend {
 
 /// The worker thread: poll, send, wait for a command or the interval.
 fn work(mut poller: Poller, inbox: &Receiver<Command>, outbox: &Sender<Update>, every: Duration) {
-    let mut created = None;
+    let mut outcome = None;
     loop {
         let snapshot = poller.poll();
-        if outbox.send(Update { snapshot, created }).is_err() {
+        if outbox.send(Update { snapshot, outcome }).is_err() {
             return;
         }
-        created = match inbox.recv_timeout(every) {
+        outcome = match inbox.recv_timeout(every) {
             Ok(command) => Some(poller.run(command)),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
@@ -191,8 +215,6 @@ pub(crate) mod tests {
     use std::fs::File;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use panoptes_core::model::ProjectId;
 
     struct FakeSessions;
 
@@ -222,6 +244,15 @@ pub(crate) mod tests {
             };
             self.0.push(project.clone());
             Ok(project)
+        }
+
+        fn remove(&mut self, id: &ProjectId) -> Result<(), String> {
+            let before = self.0.len();
+            self.0.retain(|p| &p.id != id);
+            if self.0.len() == before {
+                return Err(format!("no project {}", id.0));
+            }
+            Ok(())
         }
     }
 
@@ -299,10 +330,30 @@ pub(crate) mod tests {
             name: "New".into(),
             folders: vec![dir.path().to_path_buf()],
         };
-        let created = poller.run(command).unwrap();
+        let Outcome::Created(Ok(created)) = poller.run(command) else {
+            panic!("created");
+        };
         let snapshot = poller.poll();
         assert_eq!(snapshot.projects, [created]);
         assert!(snapshot.boards.contains_key(dir.path()));
+    }
+
+    #[test]
+    fn a_removed_project_and_its_board_leave_the_next_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        File::create(dir.path().join(".git")).unwrap();
+        let builds = Arc::new(AtomicUsize::new(0));
+        let projects = vec![project(vec![dir.path().to_path_buf()])];
+        let mut poller = Poller::new(fake_sources(projects, builds));
+        assert!(poller.poll().boards.contains_key(dir.path()));
+        let id = ProjectId("one".into());
+        let removed = poller.run(Command::RemoveProject(id.clone()));
+        assert_eq!(removed, Outcome::Removed(Ok("One".into())));
+        let snapshot = poller.poll();
+        assert!(snapshot.projects.is_empty());
+        assert!(snapshot.boards.is_empty());
+        let again = poller.run(Command::RemoveProject(id));
+        assert_eq!(again, Outcome::Removed(Err("no project one".into())));
     }
 
     #[test]
@@ -310,13 +361,15 @@ pub(crate) mod tests {
         let builds = Arc::new(AtomicUsize::new(0));
         let backend = Backend::start(fake_sources(Vec::new(), builds), Duration::from_secs(60));
         let first = backend.updates.recv().unwrap();
-        assert_eq!(first.created, None);
+        assert_eq!(first.outcome, None);
         backend.send(Command::CreateProject {
             name: "New".into(),
             folders: Vec::new(),
         });
         let update = backend.updates.recv().unwrap();
-        let project = update.created.unwrap().unwrap();
+        let Some(Outcome::Created(Ok(project))) = update.outcome else {
+            panic!("created");
+        };
         assert_eq!(update.snapshot.projects, [project]);
     }
 }

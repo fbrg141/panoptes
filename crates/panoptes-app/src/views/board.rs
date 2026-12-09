@@ -9,13 +9,18 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use panoptes_core::model::{BoardSummary, Category, Check, CheckBoard, SourceRef};
 
-use crate::ds::{RADIUS_LG, RADIUS_MD, Type as _};
-use crate::state::{FolderBoard, ProjectPage};
+use crate::ds::{Button, RADIUS_LG, RADIUS_MD, Type as _};
+use crate::state::{Action, Dispatch, FolderBoard, ProjectPage};
 use crate::theme::{Palette, PaletteExt as _};
 use crate::zoom::px;
 
 /// The label above the boards, already upper-cased.
 pub const LABEL: &str = "VERIFICATION SET UP IN THE REPOSITORIES";
+/// What the confirm says before a project is removed.
+pub fn confirm_line(name: &str) -> String {
+    format!("Remove {name} from Panoptes? Its folders and Pi sessions stay as they are.")
+}
+
 /// The narrowest a column gets before the board scrolls sideways.
 pub const COLUMN_MIN_WIDTH: f32 = 180.;
 
@@ -113,7 +118,7 @@ fn text(content: impl Into<SharedString>) -> Div {
 /// The whole project page, scrolling down when it is taller than the main
 /// area. Each board scrolls sideways on its own when its columns, at
 /// [`COLUMN_MIN_WIDTH`] each, do not fit.
-pub fn project_page(page: &ProjectPage, cx: &App) -> Stateful<Div> {
+pub fn project_page(page: &ProjectPage, dispatch: Dispatch, cx: &App) -> Stateful<Div> {
     let p = cx.palette();
     let boards = page
         .boards
@@ -131,13 +136,30 @@ pub fn project_page(page: &ProjectPage, cx: &App) -> Stateful<Div> {
                 .py(px(22.))
                 .flex()
                 .flex_col()
-                .child(text(page.name.clone()).t_page_title().text_color(p.ink))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(
+                            text(page.name.clone())
+                                .flex_1()
+                                .t_page_title()
+                                .text_color(p.ink),
+                        )
+                        .when(!page.confirm_remove, |row| {
+                            row.child(remove_button(page, dispatch.clone()))
+                        }),
+                )
                 .child(
                     text(counts_line(page.folder_count, page.repo_count))
                         .mt(px(6.))
                         .t_small()
                         .text_color(p.ink_muted),
                 )
+                .when(page.confirm_remove, |col| {
+                    col.child(confirm_remove(page, dispatch, p))
+                })
                 .child(
                     text(LABEL)
                         .mt(px(24.))
@@ -146,6 +168,64 @@ pub fn project_page(page: &ProjectPage, cx: &App) -> Stateful<Div> {
                         .text_color(p.ink_faint),
                 )
                 .children(boards),
+        )
+}
+
+/// The ghost button that asks to remove the project.
+fn remove_button(page: &ProjectPage, dispatch: Dispatch) -> Div {
+    let id = page.id.clone();
+    div().debug_selector(|| "project-remove".into()).child(
+        Button::new("project-remove")
+            .ghost()
+            .small()
+            .label("Remove project")
+            .on_click(move |_, window, cx| {
+                dispatch(Action::AskRemoveProject(id.clone()), window, cx)
+            }),
+    )
+}
+
+/// The confirm strip under the counts: what removing does, then Remove
+/// and Cancel.
+fn confirm_remove(page: &ProjectPage, dispatch: Dispatch, p: &Palette) -> Div {
+    let id = page.id.clone();
+    let cancel = dispatch.clone();
+    div()
+        .debug_selector(|| "project-remove-confirm".into())
+        .mt(px(14.))
+        .px(px(14.))
+        .py(px(10.))
+        .border_1()
+        .border_color(p.line_strong)
+        .rounded(px(RADIUS_LG))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(
+            text(confirm_line(&page.name))
+                .flex_1()
+                .t_small()
+                .text_color(p.ink),
+        )
+        .child(
+            div().debug_selector(|| "project-remove-yes".into()).child(
+                Button::new("project-remove-yes")
+                    .primary()
+                    .small()
+                    .label("Remove")
+                    .on_click(move |_, window, cx| {
+                        dispatch(Action::RemoveProject(id.clone()), window, cx)
+                    }),
+            ),
+        )
+        .child(
+            div().debug_selector(|| "project-remove-no".into()).child(
+                Button::new("project-remove-no")
+                    .ghost()
+                    .small()
+                    .label("Cancel")
+                    .on_click(move |_, window, cx| cancel(Action::CancelRemoveProject, window, cx)),
+            ),
         )
 }
 
@@ -294,6 +374,11 @@ fn card(check: &Check, p: &Palette) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use panoptes_core::model::ProjectId;
+
     use super::*;
     use crate::fixtures::{PANOPTES, PROTOTYPES, panoptes_board};
 
@@ -351,33 +436,74 @@ mod tests {
         assert_eq!(category_title(Category::Security), "SECURITY");
     }
 
-    struct Root(ProjectPage);
+    struct Root(ProjectPage, Dispatch);
 
     impl Render for Root {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            project_page(&self.0, cx)
+            project_page(&self.0, self.1.clone(), cx)
         }
     }
 
     fn page(boards: Vec<FolderBoard>) -> ProjectPage {
         ProjectPage {
+            id: ProjectId("p1".into()),
             name: "panoptes".to_string(),
             folder_count: boards.len() as u32,
             repo_count: 2,
             boards,
+            confirm_remove: false,
         }
     }
 
     fn render(page: ProjectPage) -> VisualTestContext {
+        render_with(page, Rc::new(|_, _, _| {}))
+    }
+
+    fn render_with(page: ProjectPage, dispatch: Dispatch) -> VisualTestContext {
         let mut app = TestAppContext::single();
         app.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::init(cx, None);
         });
-        let (_, cx) = app.add_window_view(|_, _| Root(page));
+        let (_, cx) = app.add_window_view(|_, _| Root(page, dispatch));
         let cx = cx.clone();
         cx.run_until_parked();
         cx
+    }
+
+    fn click(cx: &mut VisualTestContext, selector: &'static str) {
+        let at = cx.debug_bounds(selector).expect(selector).center();
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[::core::prelude::v1::test]
+    fn remove_asks_and_the_confirm_removes_or_cancels() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        let dispatch: Dispatch = Rc::new(move |action, _, _| log.borrow_mut().push(action));
+        let mut cx = render_with(page(Vec::new()), dispatch.clone());
+        assert!(cx.debug_bounds("project-remove-confirm").is_none());
+        click(&mut cx, "project-remove");
+
+        let confirming = ProjectPage {
+            confirm_remove: true,
+            ..page(Vec::new())
+        };
+        let mut cx = render_with(confirming, dispatch);
+        assert!(cx.debug_bounds("project-remove").is_none());
+        assert_texts(&mut cx, &[&confirm_line("panoptes")]);
+        click(&mut cx, "project-remove-no");
+        click(&mut cx, "project-remove-yes");
+        let id = ProjectId("p1".into());
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                Action::AskRemoveProject(id.clone()),
+                Action::CancelRemoveProject,
+                Action::RemoveProject(id),
+            ]
+        );
     }
 
     /// The bounds of the text node showing exactly `content`.

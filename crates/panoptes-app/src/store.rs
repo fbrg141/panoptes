@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{Context, Task};
-use panoptes_core::model::{Snapshot, TreeNode};
+use panoptes_core::model::{ProjectId, Snapshot, TreeNode};
 
-use crate::backend::{Command, Link, Update};
+use crate::backend::{Command, Link, Outcome, Update};
 use crate::state::{Action, Screen};
 
 /// Lists a folder's children for the sidebar tree.
@@ -38,6 +38,8 @@ pub struct State {
     pub expanded: BTreeSet<PathBuf>,
     /// Children of each folder listed so far.
     pub children: BTreeMap<PathBuf, Vec<TreeNode>>,
+    /// The project waiting for the user to confirm its removal.
+    pub confirm_remove: Option<ProjectId>,
     pub toast: Option<Toast>,
     toasts: u64,
 }
@@ -49,6 +51,7 @@ impl Default for State {
             screen: Screen::Welcome,
             expanded: BTreeSet::new(),
             children: BTreeMap::new(),
+            confirm_remove: None,
             toast: None,
             toasts: 0,
         }
@@ -62,6 +65,9 @@ impl State {
         action: Action,
         list: &dyn Fn(&Path) -> Vec<TreeNode>,
     ) -> Option<Command> {
+        if !matches!(action, Action::ToggleTree(_)) {
+            self.confirm_remove = None;
+        }
         match action {
             Action::OpenNewProject => self.screen = Screen::NewProject,
             Action::LeaveNewProject => self.screen = self.home(),
@@ -77,26 +83,33 @@ impl State {
                     self.expanded.insert(folder);
                 }
             }
+            Action::AskRemoveProject(id) => self.confirm_remove = Some(id),
+            Action::CancelRemoveProject => {}
+            Action::RemoveProject(id) => return Some(Command::RemoveProject(id)),
         }
         None
     }
 
     /// Takes in a backend update: a created project is selected and
-    /// toasted. Returns the id of the toast it showed, if any.
+    /// toasted, a removed one toasted. When the shown project is gone, the
+    /// first remaining one is shown. Returns the id of the toast it showed,
+    /// if any.
     pub fn receive(&mut self, update: Update) -> Option<u64> {
         self.snapshot = update.snapshot;
         if let Screen::Project(id) = &self.screen
             && !self.snapshot.projects.iter().any(|p| &p.id == id)
         {
-            self.screen = Screen::Welcome;
+            self.screen = self.home();
         }
-        let text = match update.created? {
-            Ok(project) => {
+        let text = match update.outcome? {
+            Outcome::Created(Ok(project)) => {
                 let text = format!("Created {}", project.name);
                 self.screen = Screen::Project(project.id);
                 text
             }
-            Err(error) => format!("Could not create the project: {error}"),
+            Outcome::Created(Err(error)) => format!("Could not create the project: {error}"),
+            Outcome::Removed(Ok(name)) => format!("Removed {name}"),
+            Outcome::Removed(Err(error)) => format!("Could not remove the project: {error}"),
         };
         self.toasts += 1;
         self.toast = Some(Toast {
@@ -271,13 +284,13 @@ mod tests {
         };
         let id = state.receive(Update {
             snapshot,
-            created: Some(Ok(created)),
+            outcome: Some(Outcome::Created(Ok(created))),
         });
         assert_eq!(state.screen, Screen::Project(ProjectId("n".into())));
         assert_eq!(state.toast.as_ref().unwrap().text, "Created New");
         let failed = Update {
             snapshot: state.snapshot.clone(),
-            created: Some(Err("no".into())),
+            outcome: Some(Outcome::Created(Err("no".into()))),
         };
         state.receive(failed).unwrap();
         assert!(!state.clear_toast(id.unwrap()), "an old timer");
@@ -292,10 +305,50 @@ mod tests {
         };
         let update = Update {
             snapshot: Snapshot::default(),
-            created: None,
+            outcome: None,
         };
         assert_eq!(state.receive(update), None);
         assert_eq!(state.screen, Screen::Welcome);
+    }
+
+    #[test]
+    fn remove_asks_first_and_any_other_action_cancels() {
+        let mut state = State::default();
+        let a = ProjectId("a".into());
+        state.snapshot.projects = vec![project("a", "A"), project("b", "B")];
+        state.apply(Action::SelectProject(a.clone()), &no_children);
+        assert_eq!(
+            state.apply(Action::AskRemoveProject(a.clone()), &no_children),
+            None
+        );
+        assert_eq!(state.confirm_remove, Some(a.clone()));
+        state.apply(Action::CancelRemoveProject, &no_children);
+        assert_eq!(state.confirm_remove, None);
+        state.apply(Action::AskRemoveProject(a.clone()), &no_children);
+        state.apply(Action::OpenNewProject, &no_children);
+        assert_eq!(state.confirm_remove, None);
+        state.apply(Action::AskRemoveProject(a.clone()), &no_children);
+        let command = state.apply(Action::RemoveProject(a.clone()), &no_children);
+        assert_eq!(command, Some(Command::RemoveProject(a)));
+        assert_eq!(state.confirm_remove, None);
+    }
+
+    #[test]
+    fn a_removed_project_is_toasted_and_the_next_one_shown() {
+        let mut state = State {
+            screen: Screen::Project(ProjectId("a".into())),
+            ..State::default()
+        };
+        let update = Update {
+            snapshot: Snapshot {
+                projects: vec![project("b", "B")],
+                ..Snapshot::default()
+            },
+            outcome: Some(Outcome::Removed(Ok("A".into()))),
+        };
+        state.receive(update).unwrap();
+        assert_eq!(state.screen, Screen::Project(ProjectId("b".into())));
+        assert_eq!(state.toast.as_ref().unwrap().text, "Removed A");
     }
 
     /// A backend that runs the poller at once, on the test's thread.
@@ -306,9 +359,9 @@ mod tests {
 
     impl Link for FakeLink {
         fn send(&self, command: Command) {
-            let created = Some(self.poller.borrow_mut().run(command));
+            let outcome = Some(self.poller.borrow_mut().run(command));
             let snapshot = self.poller.borrow_mut().poll();
-            self.waiting.borrow_mut().push(Update { snapshot, created });
+            self.waiting.borrow_mut().push(Update { snapshot, outcome });
         }
 
         fn try_recv(&self) -> Option<Update> {
