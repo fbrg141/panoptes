@@ -7,6 +7,4 @@ pub mod folders;
 pub mod model;
 pub mod ownership;
 pub mod store;
-#[cfg(test)]
-mod test_support;
 pub mod tree;
