@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::checks::normalize_command;
 use crate::model::{CheckFinding, CheckScanner, SourceRef, Trigger};
 
-/// The hook scanner. See the "Hooks (task 8)" rules in docs/swarm-plan.md.
+/// The hook scanner; its tests hold the rules it follows.
 pub struct GitHooks;
 
 impl CheckScanner for GitHooks {

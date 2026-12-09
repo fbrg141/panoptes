@@ -3,9 +3,8 @@
 Panoptes is a macOS desktop app that watches coding agents. It reads Pi's
 sessions and the checks each repository already runs on itself, and shows
 them per project. It never starts, drives or changes an agent, a repository
-or a check. It is one Rust app with a GPUI UI. The current build plan is
-[docs/swarm-plan.md](docs/swarm-plan.md); [docs/decisions.md](docs/decisions.md)
-records why it is built this way.
+or a check. It is one Rust app with a GPUI UI;
+[docs/decisions.md](docs/decisions.md) records why it is built this way.
 
 ## Layout
 

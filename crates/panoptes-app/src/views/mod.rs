@@ -1,4 +1,4 @@
-//! Rendering only. Each view owns its file; see docs/swarm-plan.md.
+//! Rendering only. Each view owns its file.
 
 pub mod board;
 pub mod new_project;

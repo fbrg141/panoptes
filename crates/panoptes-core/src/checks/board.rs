@@ -14,9 +14,9 @@ use crate::model::{
     SourceRef, Trigger,
 };
 
-/// Builds the board for `repo` from every scanner's findings, following the
-/// steps in `docs/swarm-plan.md`. Reads only the header comments of local
-/// scripts that are not in the known-tool table.
+/// Builds the board for `repo` from every scanner's findings. Reads only
+/// the header comments of local scripts that are not in the known-tool
+/// table.
 pub fn build_board(
     repo: &Path,
     findings: Vec<CheckFinding>,

@@ -25,8 +25,8 @@ repository or a check.
   cockpit plan added more of them. Reading leaves only the questions a
   watcher needs answered (which sessions run, where, and what each
   repository checks) and none of those failure modes. The scope, what was
-  kept and what was cut are in the build plan, [swarm-plan.md](swarm-plan.md),
-  which is removed once it is built.
+  kept and what was cut were in the build plan, `swarm-plan.md`, removed
+  once it was built.
 - **What went.** Everything that drove an agent, wrote to a repository or
   served another harness: the RPC client, lanes and worktrees, per-turn
   checkpoints and undo, claim checks, the composer, the SQLite store,

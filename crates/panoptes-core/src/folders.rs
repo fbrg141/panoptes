@@ -1,6 +1,6 @@
 //! The folder index: every folder a Pi session ever started in, newest
-//! first. Worktrees and temp paths are left out; see the folder index rule
-//! in docs/swarm-plan.md.
+//! first. Worktrees and temp paths are left out; the full rule is in this
+//! module's tests.
 
 use std::collections::BTreeMap;
 use std::fs;

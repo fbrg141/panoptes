@@ -1,6 +1,6 @@
 //! The shared contract every part of Panoptes codes against. Frozen: a
 //! change goes through the integrator on `main`, never through a task
-//! branch. The rules each type follows are in `docs/swarm-plan.md`.
+//! branch. Each type's rules are pinned by its tests against `fixtures/`.
 //!
 //! The session types live in `panoptes-harness` so the Pi adapter can
 //! implement [`SessionSource`] without depending on this crate; they are
@@ -110,15 +110,15 @@ pub struct ScriptStep {
     pub line: u32,
 }
 
-/// Reads a shell script into its steps; owned by task 6, used by task 11.
-/// `script` is relative to `repo`. `None` when the file is missing or is not
-/// a plain list of commands (see `docs/swarm-plan.md`).
+/// Reads a shell script into its steps; the script reader's tests list
+/// every rule. `script` is relative to `repo`. `None` when the file is
+/// missing or is not a plain list of commands.
 pub trait ScriptReader {
     fn steps(&self, repo: &Path, script: &Path) -> Option<Vec<ScriptStep>>;
 }
 
 /// Resolves a package-manager alias (`npm test`, `pnpm lint`, `make lint`)
-/// to the command it runs; owned by task 9, used by task 11. `None` when the
+/// to the command it runs. `None` when the
 /// command is not an alias this repository defines.
 pub trait AliasResolver {
     fn resolve(&self, repo: &Path, command: &str) -> Option<String>;

@@ -1,7 +1,7 @@
 //! The app's shared contract, frozen like `panoptes_core::model`: what the
 //! user can do ([`Action`]) and the plain data each view renders. The store
-//! (task 16) handles actions; the wire-up (task 17) builds these models from
-//! the store's state; the views (tasks 12 to 15) render them and dispatch
+//! handles actions; the wire-up builds these models from
+//! the store's state; the views render them and dispatch
 //! actions. A change goes through the integrator.
 
 use std::path::PathBuf;
@@ -39,7 +39,7 @@ pub enum Screen {
     Project(ProjectId),
 }
 
-/// The sidebar (task 14).
+/// The sidebar.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SidebarModel {
     pub projects: Vec<SidebarProject>,
@@ -70,7 +70,7 @@ pub struct TreeRow {
 /// Counts the sessions that ran inside a set of folders.
 pub type SessionCounter = Rc<dyn Fn(&[PathBuf]) -> u32>;
 
-/// The new-project view (task 13). The view keeps its own query, checked
+/// The new-project view. The view keeps its own query, checked
 /// folders and name, and dispatches [`Action::CreateProject`].
 #[derive(Clone)]
 pub struct NewProjectModel {
@@ -82,7 +82,7 @@ pub struct NewProjectModel {
     pub count_sessions: SessionCounter,
 }
 
-/// The project page (task 15).
+/// The project page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectPage {
     pub name: String,

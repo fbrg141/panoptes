@@ -2,7 +2,7 @@
 //!
 //! A session belongs to the deepest project folder that contains its `cwd`,
 //! comparing whole path components; the home folder only owns sessions that
-//! started in exactly the home folder. See `docs/swarm-plan.md`.
+//! started in exactly the home folder.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
