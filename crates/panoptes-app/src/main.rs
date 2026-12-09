@@ -1,27 +1,20 @@
-//! Panoptes: opens the window.
+//! Panoptes: starts the backend over the real sources and opens the
+//! window with the workspace as its root.
 
-use std::rc::Rc;
+use std::path::PathBuf;
 
 use gpui_kit::*;
-use panoptes_app::state::Dispatch;
-use panoptes_app::views::welcome::welcome;
+use panoptes_app::backend::Backend;
+use panoptes_app::views::new_project;
+use panoptes_app::workspace::{self, Workspace};
 use panoptes_app::{assets, theme, ui};
-
-/// The window's root: the shell with an empty sidebar and the welcome hero,
-/// until the store drives it.
-struct Root {
-    focus: FocusHandle,
-    dispatch: Dispatch,
-}
-
-impl Render for Root {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let main = welcome(false, self.dispatch.clone(), cx);
-        ui::shell("projects", div(), main, None, self.dispatch.clone(), cx).track_focus(&self.focus)
-    }
-}
+use panoptes_core::{store, tree};
+use panoptes_pi::PiSource;
 
 fn main() {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     gpui_kit::application()
         .with_assets(assets::Assets)
         // Panoptes is a single-window app without dock-reopen support, so
@@ -33,6 +26,9 @@ fn main() {
             cx.set_app_identity("dev.panoptes.app", "Panoptes");
             theme::init(cx, None);
             ui::init(cx);
+            new_project::init(cx);
+            let sources = workspace::sources(Box::new(PiSource::from_pi()), store::default_path());
+            let backend = Backend::start(sources, workspace::POLL_EVERY);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -49,10 +45,8 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
-                let focus = cx.focus_handle();
-                window.focus(&focus, cx);
-                let dispatch: Dispatch = Rc::new(|_, _, _| {});
-                cx.new(|_| Root { focus, dispatch })
+                let list = Box::new(tree::children);
+                cx.new(|cx| Workspace::new(Box::new(backend), list, home, window, cx))
             })
             .expect("failed to open the window");
             cx.activate(true);
