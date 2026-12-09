@@ -83,34 +83,16 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn serves_every_icon_the_app_uses() {
-        for name in [
-            "agent",
-            "search",
-            "command",
-            "settings",
-            "folder",
-            "git-branch",
-            "history",
-            "x",
-            "check",
-            "circle-alert",
-            "chevron-down",
-            "chevron-right",
-            "arrow-up",
-            "copy",
-            "square",
-            "ellipsis",
-            "plus",
-            "lock",
-            "file-diff",
-            "external-link",
-            "loader-circle",
-        ] {
+    fn serves_the_icons_and_loop_marks_the_app_uses() {
+        for name in ["check", "plus"] {
             let svg = Assets.load(&format!("icons/{name}.svg")).unwrap();
             assert!(svg.is_some(), "missing icon {name}");
         }
-        assert!(Assets.load("loop/S/body.svg").unwrap().is_some());
-        assert!(Assets.load("loop/M/pupils.svg").unwrap().is_some());
+        for size in ["L", "M", "S"] {
+            for part in ["body.svg", "pupils.svg"] {
+                let svg = Assets.load(&format!("loop/{size}/{part}")).unwrap();
+                assert!(svg.is_some(), "missing loop/{size}/{part}");
+            }
+        }
     }
 }

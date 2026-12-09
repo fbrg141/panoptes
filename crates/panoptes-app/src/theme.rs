@@ -13,27 +13,16 @@ pub const FONT_SANS: &str = "IBM Plex Sans";
 pub const FONT_MONO: &str = "IBM Plex Mono";
 pub const FONT_DISPLAY: &str = "Gloock";
 
-/// Every colour token, resolved.
+/// The colours the app's screens use, resolved from the tokens.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     /// Always true: the tokens have one, dark, appearance.
     pub dark: bool,
-    // The brand and red tokens are kept with the rest of the set, unused by
-    // the app's screens today.
-    #[allow(dead_code)]
-    pub brand_pupil: Hsla,
-    #[allow(dead_code)]
-    pub brand_bone: Hsla,
-    #[allow(dead_code)]
-    pub brand_cobalt: Hsla,
-    #[allow(dead_code)]
-    pub brand_red: Hsla,
     pub bg: Hsla,
     pub surface: Hsla,
     pub surface_raised: Hsla,
     /// What floats over the window, such as the toast.
     pub surface_overlay: Hsla,
-    pub surface_sunken: Hsla,
     pub line: Hsla,
     pub line_strong: Hsla,
     pub ink: Hsla,
@@ -42,28 +31,16 @@ pub struct Palette {
     pub primary: Hsla,
     pub primary_hover: Hsla,
     pub on_primary: Hsla,
-    #[allow(dead_code)]
-    pub red: Hsla,
-    #[allow(dead_code)]
-    pub on_red: Hsla,
     pub focus: Hsla,
     pub link: Hsla,
     pub on_focus: Hsla,
     pub selection: Hsla,
     pub running: Hsla,
-    #[allow(dead_code)]
-    pub running_soft: Hsla,
     pub waiting: Hsla,
-    pub waiting_soft: Hsla,
     pub error: Hsla,
-    pub error_soft: Hsla,
     pub done: Hsla,
-    #[allow(dead_code)]
-    pub done_soft: Hsla,
-    pub diff_add: Hsla,
-    pub diff_remove: Hsla,
     pub scrim: Hsla,
-    /// The first colour of `shadow-pop`, the drop shadow under floating panels.
+    /// The first colour of `shadow-pop`, the drop shadow under floating surfaces.
     pub shadow: Hsla,
 }
 
@@ -105,15 +82,10 @@ impl Palette {
             .unwrap_or(hsla(0., 0., 0., 0.5));
         Self {
             dark,
-            brand_pupil: color("brand-pupil"),
-            brand_bone: color("brand-bone"),
-            brand_cobalt: color("brand-cobalt"),
-            brand_red: color("brand-red"),
             bg: color("bg"),
             surface: color("surface"),
             surface_raised: color("surface-raised"),
             surface_overlay: color("surface-overlay"),
-            surface_sunken: color("surface-sunken"),
             line: color("line"),
             line_strong: color("line-strong"),
             ink: color("ink"),
@@ -122,28 +94,20 @@ impl Palette {
             primary: color("primary"),
             primary_hover: color("primary-hover"),
             on_primary: color("on-primary"),
-            red: color("red"),
-            on_red: color("on-red"),
             focus: color("focus"),
             link: color("link"),
             on_focus: color("on-focus"),
             selection: color("selection"),
             running: color("running"),
-            running_soft: color("running-soft"),
             waiting: color("waiting"),
-            waiting_soft: color("waiting-soft"),
             error: color("error"),
-            error_soft: color("error-soft"),
             done: color("done"),
-            done_soft: color("done-soft"),
-            diff_add: color("diff-add"),
-            diff_remove: color("diff-remove"),
             scrim: color("scrim"),
             shadow,
         }
     }
 
-    /// The drop shadow under menus, popovers and the palette (`shadow-pop`).
+    /// The drop shadow under floating surfaces, such as the toast.
     pub fn shadow_pop(&self) -> Vec<BoxShadow> {
         vec![BoxShadow {
             color: self.shadow,
@@ -293,10 +257,9 @@ mod tests {
         assert_eq!(p.ink, hex("#F1EDE4"));
         assert_eq!(p.ink_muted, hex("#8D8A82"));
         assert_eq!(p.ink_faint, hex("#5F5C55"));
-        // `primary` and `red` are aliases of the brand constants.
+        // `primary` is an alias of a brand constant.
         assert_eq!(p.primary, hex("#2A38FF"));
-        assert_eq!(p.red, hex("#F2453A"));
-        assert_eq!(p.error, p.red);
+        assert_eq!(p.error, hex("#F2453A"));
         assert_eq!(p.scrim, hex("#000000B3"));
     }
 

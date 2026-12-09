@@ -1,5 +1,5 @@
-//! The design system's components: Button, Kbd, Tooltip, StatusPill, the loop
-//! mark, tabs, menus, dialogs, fields and overlays, drawn from the tokens.
+//! The design system's components, drawn from the tokens: buttons, keyboard
+//! hints, tooltips, checkboxes, inputs and the loop mark.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -12,7 +12,6 @@ use crate::theme::{FONT_DISPLAY, FONT_MONO, FONT_SANS, Palette, PaletteExt as _}
 use crate::zoom::px;
 
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-pub type CloseHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 // Sizes from the tokens.
 pub const CONTROL_SM: f32 = 24.;
@@ -104,16 +103,6 @@ pub fn icon(name: &str, size: f32) -> Icon {
 /// `currentColor` does on the web. GPUI's own `Svg` paints only in a colour
 /// set on itself.
 pub struct Icon(Svg);
-
-impl Icon {
-    /// Turned clockwise, as `rotate-90` turns `panel-left` into a top panel.
-    pub fn rotate(self, degrees: f32) -> Self {
-        Icon(
-            self.0
-                .with_transformation(Transformation::rotate(radians(degrees.to_radians()))),
-        )
-    }
-}
 
 impl Styled for Icon {
     fn style(&mut self) -> &mut StyleRefinement {
@@ -229,7 +218,6 @@ pub enum Variant {
     #[default]
     Secondary,
     Ghost,
-    Danger,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -247,12 +235,8 @@ pub struct Button {
     variant: Variant,
     size: Size,
     disabled: bool,
-    active: bool,
     tooltip: Option<SharedString>,
     on_click: Option<ClickHandler>,
-    full_width: bool,
-    /// Drawn in place of an icon, such as Stop's filled square.
-    glyph: Option<AnyElement>,
     /// The shortcut shown after the label.
     keys: Vec<&'static str>,
 }
@@ -266,21 +250,14 @@ impl Button {
             variant: Variant::Secondary,
             size: Size::Md,
             disabled: false,
-            active: false,
             tooltip: None,
             on_click: None,
-            full_width: false,
-            glyph: None,
             keys: Vec::new(),
         }
     }
     /// Shows the button's shortcut after its label, as `New project ⌘N`.
     pub fn kbd(mut self, keys: &[&'static str]) -> Self {
         self.keys = keys.to_vec();
-        self
-    }
-    pub fn glyph(mut self, glyph: impl IntoElement) -> Self {
-        self.glyph = Some(glyph.into_any_element());
         self
     }
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -291,41 +268,24 @@ impl Button {
         self.icon = Some(icon);
         self
     }
-    pub fn variant(mut self, variant: Variant) -> Self {
-        self.variant = variant;
+    pub fn primary(mut self) -> Self {
+        self.variant = Variant::Primary;
         self
     }
-    pub fn primary(self) -> Self {
-        self.variant(Variant::Primary)
-    }
-    pub fn ghost(self) -> Self {
-        self.variant(Variant::Ghost)
-    }
-    pub fn danger(self) -> Self {
-        self.variant(Variant::Danger)
-    }
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
+    pub fn ghost(mut self) -> Self {
+        self.variant = Variant::Ghost;
         self
     }
-    pub fn small(self) -> Self {
-        self.size(Size::Sm)
+    pub fn small(mut self) -> Self {
+        self.size = Size::Sm;
+        self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
-    /// Shows the hover fill while a menu it opened is open.
-    pub fn active(mut self, active: bool) -> Self {
-        self.active = active;
-        self
-    }
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.tooltip = Some(text.into());
-        self
-    }
-    pub fn full_width(mut self) -> Self {
-        self.full_width = true;
         self
     }
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -337,7 +297,7 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *cx.palette();
-        let icon_only = self.label.is_none() && (self.icon.is_some() || self.glyph.is_some());
+        let icon_only = self.label.is_none() && self.icon.is_some();
         let (height, pad, gap, font) = match self.size {
             Size::Sm => (CONTROL_SM, 8., 4., 12.),
             Size::Md => (CONTROL_LG, 14., 8., 12.5),
@@ -367,27 +327,12 @@ impl RenderOnce for Button {
                 p.ink,
                 transparent_black(),
             ),
-            Variant::Danger => (
-                p.error_soft,
-                p.error,
-                transparent_black(),
-                p.error_soft,
-                p.error,
-                p.error,
-            ),
         };
-        // Icon-only ghost buttons change ink, not fill, on hover. An open
-        // menu keeps the active fill so its anchor stays visible.
-        let active_bg = hover_bg;
+        // Icon-only ghost buttons change ink, not fill, on hover.
         let hover_bg = if self.variant == Variant::Ghost && icon_only {
             transparent_black()
         } else {
             hover_bg
-        };
-        let (bg, ink, border) = if self.active && !self.disabled {
-            (active_bg, hover_ink, hover_border)
-        } else {
-            (bg, ink, border)
         };
         let mut el = div()
             .id(self.id)
@@ -413,9 +358,6 @@ impl RenderOnce for Button {
         } else {
             el.px(px(pad))
         };
-        if self.full_width {
-            el = el.w_full();
-        }
         if !self.disabled {
             el = el.cursor_pointer().hover(move |s| {
                 s.bg(hover_bg)
@@ -423,9 +365,9 @@ impl RenderOnce for Button {
                     .border_color(hover_border)
             });
             if let Some(handler) = self.on_click {
-                // A button often sits over a clickable row (a lane's or a
-                // session's actions menu). Its click is the button's alone,
-                // so it must not also reach the row underneath and open it.
+                // A button often sits over a clickable row. Its click is
+                // the button's alone, so it must not also reach the row
+                // underneath and open it.
                 el = el.on_click(move |event, window, cx| {
                     cx.stop_propagation();
                     handler(event, window, cx)
@@ -443,7 +385,6 @@ impl RenderOnce for Button {
             }
         });
         el.children(self.icon.map(|name| icon(name, 16.)))
-            .children(self.glyph)
             .children(self.label.map(|l| div().child(l)))
             .children(keys)
     }
@@ -594,241 +535,6 @@ fn blink(t: f32) -> f32 {
     }
 }
 
-// --- Tabs ------------------------------------------------------------------
-
-pub struct Tab {
-    pub id: &'static str,
-    pub label: SharedString,
-    pub icon: Option<&'static str>,
-    pub count: Option<usize>,
-}
-
-pub fn tabs(
-    tabs: Vec<Tab>,
-    value: &str,
-    p: &Palette,
-    on_change: impl Fn(&'static str, &mut Window, &mut App) + 'static,
-) -> Div {
-    let on_change = Rc::new(on_change);
-    h_flex_gap(0.)
-        .border_b_1()
-        .border_color(p.line)
-        .children(tabs.into_iter().map(|tab| {
-            let on = tab.id == value;
-            let id = tab.id;
-            let on_change = on_change.clone();
-            let ink = if on { p.ink } else { p.ink_muted };
-            let hover_ink = p.ink;
-            div()
-                .id(SharedString::from(format!("tab-{id}")))
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(CONTROL))
-                .px(px(12.))
-                .t_label()
-                .text_color(ink)
-                .cursor_pointer()
-                .hover(move |s| s.text_color(hover_ink))
-                .on_click(move |_, window, cx| on_change(id, window, cx))
-                .children(tab.icon.map(|name| icon(name, 14.)))
-                .child(tab.label)
-                .children(tab.count.map(|n| {
-                    div()
-                        .t_code_sm()
-                        .text_color(p.ink_muted)
-                        .child(n.to_string())
-                }))
-                .when(on, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .left(px(8.))
-                            .right(px(8.))
-                            .bottom(px(-1.))
-                            .h(px(1.))
-                            .bg(p.ink_muted),
-                    )
-                })
-        }))
-}
-
-// --- Menu ------------------------------------------------------------------
-
-/// A floating panel: menus, popovers and the palette.
-pub fn panel(p: &Palette) -> Div {
-    div()
-        .bg(p.surface_raised)
-        .rounded(px(RADIUS_MD))
-        .border_1()
-        .border_color(p.line)
-        .shadow(p.shadow_pop())
-        .text_color(p.ink)
-}
-
-pub fn menu_separator(p: &Palette) -> Div {
-    div().h(px(1.)).my(px(4.)).mx(px(8.)).bg(p.line)
-}
-
-/// One menu row: an icon (or its gap), the label and an optional shortcut.
-pub fn menu_item(
-    id: impl Into<ElementId>,
-    icon_name: Option<&'static str>,
-    label: impl Into<SharedString>,
-    active: bool,
-    danger: bool,
-    disabled: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let ink = if disabled {
-        p.ink_faint
-    } else if danger {
-        p.error
-    } else {
-        p.ink
-    };
-    let icon_ink = if danger {
-        p.error
-    } else if active {
-        p.ink
-    } else {
-        p.ink_muted
-    };
-    let selection = p.selection;
-    div()
-        .id(id.into())
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .h(px(CONTROL))
-        .px(px(8.))
-        .rounded(px(RADIUS_SM))
-        .t_body()
-        .text_color(ink)
-        .when(active, |el| el.bg(selection))
-        .when(!disabled, |el| el.hover(move |s| s.bg(selection)))
-        .child(match icon_name {
-            Some(name) => icon(name, 16.).text_color(icon_ink).into_any_element(),
-            None => div().w(px(16.)).flex_none().into_any_element(),
-        })
-        .child(div().flex_1().min_w_0().truncate().child(label.into()))
-}
-
-// --- Dialog ----------------------------------------------------------------
-
-/// The scrim and dialog frame: title, close button, body and actions.
-pub fn dialog(
-    title: impl Into<SharedString>,
-    width: f32,
-    body: impl IntoElement,
-    actions: Option<AnyElement>,
-    on_close: impl Fn(&mut Window, &mut App) + 'static,
-    p: &Palette,
-) -> Stateful<Div> {
-    let on_close = Rc::new(on_close);
-    let close_button = {
-        let on_close = on_close.clone();
-        Button::new("dialog-close")
-            .ghost()
-            .small()
-            .icon("x")
-            .tooltip("Close")
-            .on_click(move |_, window, cx| on_close(window, cx))
-    };
-    let on_scrim = on_close.clone();
-    div()
-        .id("scrim")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .p(px(24.))
-        .bg(p.scrim)
-        .occlude()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| on_scrim(window, cx))
-        .child(
-            div()
-                .id("dialog")
-                .w(px(width))
-                .max_w_full()
-                .max_h_full()
-                .flex()
-                .flex_col()
-                .bg(p.surface_raised)
-                .rounded(px(RADIUS_LG))
-                .shadow(p.shadow_pop())
-                .border_1()
-                .border_color(p.line)
-                .text_color(p.ink)
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    h_flex_gap(8.)
-                        .pt(px(12.))
-                        .pr(px(12.))
-                        .pl(px(16.))
-                        .child(div().flex_1().t_heading().child(title.into()))
-                        .child(close_button),
-                )
-                .child(
-                    div()
-                        .id("dialog-body")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .pt(px(8.))
-                        .px(px(16.))
-                        .pb(px(16.))
-                        .t_body()
-                        .text_color(p.ink_muted)
-                        .child(body),
-                )
-                .children(actions.map(|actions| {
-                    h_flex_gap(8.)
-                        .justify_end()
-                        .py(px(12.))
-                        .px(px(16.))
-                        .border_t_1()
-                        .border_color(p.line)
-                        .child(actions)
-                })),
-        )
-}
-
-// --- Switch ----------------------------------------------------------------
-
-/// A compact on/off control, with keyboard and accessibility behavior from
-/// GPUI and track colours from the palette.
-pub fn switch(
-    id: impl Into<ElementId>,
-    checked: bool,
-    label: impl Into<SharedString>,
-    p: &Palette,
-    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> gpui_kit::base::Switch {
-    gpui_kit::base::Switch::new(id)
-        .checked(checked)
-        .accessibility_label(label)
-        .w(px(32.))
-        .h(px(18.))
-        .p(px(2.))
-        .flex()
-        .flex_none()
-        .rounded(px(9.))
-        .bg(if checked { p.focus } else { p.line_strong })
-        .cursor_pointer()
-        .child(
-            div()
-                .size(px(14.))
-                .rounded(px(7.))
-                .bg(if checked { p.on_focus } else { p.ink_muted })
-                .when(checked, |el| el.ml_auto()),
-        )
-        .on_change(move |checked, _, window, cx| on_change(checked, window, cx))
-}
-
 // --- Checkbox --------------------------------------------------------------
 
 pub fn checkbox(
@@ -880,11 +586,6 @@ pub fn checkbox(
         )
 }
 
-/// A form field's label above its control.
-pub fn field_label(text: impl Into<SharedString>, p: &Palette) -> Div {
-    div().t_label().text_color(p.ink_muted).child(text.into())
-}
-
 /// How a field looks: whether it has the focus, and whether it is showing an
 /// error. Named fields, so neither flag can be passed for the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -912,199 +613,6 @@ pub fn input_frame(state: FieldState, p: &Palette) -> Div {
         })
         .rounded(px(RADIUS_SM))
         .text_color(p.ink_muted)
-}
-
-/// A labelled single-line field with a hint or an error under it: the
-/// design system's `Input` with `label`, `hint` and `error`.
-pub fn text_field(
-    label: impl Into<SharedString>,
-    field: impl IntoElement,
-    focused: bool,
-    error: Option<SharedString>,
-    hint: Option<SharedString>,
-    p: &Palette,
-) -> Div {
-    let failed = error.is_some();
-    let message = error.clone().or(hint);
-    v_flex_gap(4.)
-        .min_w_0()
-        .child(field_label(label, p))
-        .child(
-            input_frame(
-                FieldState {
-                    focused,
-                    error: failed,
-                },
-                p,
-            )
-            .h(px(CONTROL))
-            .child(div().flex_1().min_w_0().child(field)),
-        )
-        .children(message.map(|message| {
-            h_flex_gap(4.)
-                .t_small()
-                .text_color(if failed { p.error } else { p.ink_muted })
-                .when(failed, |el| el.child(icon("circle-alert", 14.)))
-                .child(message)
-        }))
-}
-
-// --- Overlay ---------------------------------------------------------------
-
-/// The window's modal layer: a scrim, and the content near the top like a
-/// command palette. A click on the scrim or Escape calls `on_close`, which says
-/// whether it closed: a panel with an open menu lets Escape close the menu
-/// instead.
-pub fn modal_layer(
-    window: &Window,
-    on_close: impl Fn(&mut Window, &mut App) -> bool + 'static,
-    content: impl IntoElement,
-    p: &Palette,
-) -> Stateful<Div> {
-    let on_close = Rc::new(on_close);
-    let (on_scrim, on_escape, on_key) = (on_close.clone(), on_close.clone(), on_close);
-    let top = window.viewport_size().height * 0.12;
-    div()
-        .id("modal-layer")
-        .absolute()
-        .inset_0()
-        .flex()
-        .flex_col()
-        .items_center()
-        .px(px(24.))
-        .pt(top)
-        .bg(p.scrim)
-        .occlude()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            on_scrim(window, cx);
-        })
-        .capture_action(move |_: &gpui_kit::component::input::Escape, window, cx| {
-            if on_escape(window, cx) {
-                cx.stop_propagation();
-            }
-        })
-        // Escape with focus outside a text field, where it is no action.
-        .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" && on_key(window, cx) {
-                cx.stop_propagation();
-            }
-        })
-        .child(
-            div()
-                .id("modal-content")
-                .max_w_full()
-                .flex()
-                .flex_col()
-                .min_h_0()
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(content),
-        )
-}
-
-/// A panel in the modal layer: the content decides its header and footer.
-pub fn overlay_panel(width: f32, window: &Window, p: &Palette) -> Div {
-    div()
-        .w(px(width))
-        .max_w_full()
-        .max_h(window.viewport_size().height * 0.76)
-        .flex()
-        .flex_col()
-        .rounded(px(RADIUS_LG))
-        .bg(p.surface_raised)
-        .text_color(p.ink)
-        .shadow(p.shadow_pop())
-}
-
-/// A panel's top line: what it is, and where it acts.
-pub fn overlay_header(content: impl IntoElement, on_close: Option<CloseHandler>) -> Div {
-    h_flex_gap(8.)
-        .h(px(44.))
-        .flex_none()
-        .px(px(16.))
-        .child(h_flex_gap(6.).flex_1().min_w_0().child(content))
-        .children(on_close.map(|on_close| {
-            div().mr(px(-6.)).child(
-                Button::new("overlay-close")
-                    .ghost()
-                    .small()
-                    .icon("x")
-                    .tooltip("Close (Esc)")
-                    .on_click(move |_, window, cx| on_close(window, cx)),
-            )
-        }))
-}
-
-/// A panel's bottom line: options on the left, the one action on the right.
-pub fn overlay_footer(p: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .flex_wrap()
-        .items_center()
-        .gap(px(8.))
-        .min_h(px(48.))
-        .border_t_1()
-        .border_color(p.line)
-        .px(px(12.))
-        .py(px(8.))
-}
-
-/// An on/off option in a panel's footer, styled as a chip beside the pickers.
-pub fn option_toggle(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    title: Option<SharedString>,
-    pressed: bool,
-    disabled: bool,
-    p: &Palette,
-    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let p = *p;
-    div()
-        .id(id.into())
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .h(px(CONTROL_SM))
-        .px(px(8.))
-        .rounded(px(RADIUS_SM))
-        .border_1()
-        .border_color(p.line)
-        .bg(p.surface_raised)
-        .t_small()
-        .text_color(if disabled { p.ink_faint } else { p.ink_muted })
-        .when(!disabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| {
-                    s.bg(p.selection)
-                        .text_color(p.ink)
-                        .border_color(p.line_strong)
-                })
-                .on_click(move |_, window, cx| on_change(!pressed, window, cx))
-        })
-        .when_some(title, |el, title| {
-            el.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
-        })
-        .child(
-            div()
-                .size(px(14.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(RADIUS_XS))
-                .border_1()
-                .when(pressed, |el| {
-                    el.border_color(p.focus)
-                        .bg(p.focus)
-                        .text_color(p.on_focus)
-                        .child(icon("check", 12.))
-                })
-                .when(!pressed, |el| el.border_color(p.line_strong)),
-        )
-        .child(label.into())
 }
 
 #[cfg(test)]
