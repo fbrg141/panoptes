@@ -1,19 +1,17 @@
-//! The design system's components, drawn from the tokens: buttons, keyboard
-//! hints, tooltips, checkboxes, inputs and the loop mark.
+//! The app's shared components: buttons, keyboard hints, tooltips,
+//! checkboxes, inputs and the session status dot.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::assets::loop_geometry;
-use crate::theme::{FONT_DISPLAY, FONT_MONO, FONT_SANS, Palette, PaletteExt as _};
+use crate::theme::{FONT_MONO, FONT_SANS, Palette, PaletteExt as _};
 use crate::zoom::px;
 
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-// Sizes from the tokens.
+// Control sizes and corner radii.
 pub const CONTROL_SM: f32 = 24.;
 pub const CONTROL: f32 = 28.;
 pub const CONTROL_LG: f32 = 32.;
@@ -22,17 +20,14 @@ pub const RADIUS_SM: f32 = 4.;
 pub const RADIUS_MD: f32 = 6.;
 pub const RADIUS_LG: f32 = 8.;
 
-/// The type scale, as style shorthands. Interface text is IBM Plex Mono;
-/// headlines and sentences meant to be read are IBM Plex Sans.
+/// The type scale, as style shorthands. Text is the system font; commands,
+/// paths and code are the system monospace font.
 pub trait Type: Styled + Sized {
     fn type_style(self, family: &'static str, size: f32, line: f32, weight: FontWeight) -> Self {
         self.font_family(family)
             .text_size(px(size))
             .line_height(px(line))
             .font_weight(weight)
-    }
-    fn t_wordmark(self) -> Self {
-        self.type_style(FONT_DISPLAY, 20., 24., FontWeight::NORMAL)
     }
     fn t_title(self) -> Self {
         self.type_style(FONT_SANS, 18., 24., FontWeight::SEMIBOLD)
@@ -41,20 +36,20 @@ pub trait Type: Styled + Sized {
         self.type_style(FONT_SANS, 14., 20., FontWeight::SEMIBOLD)
     }
     fn t_body(self) -> Self {
-        self.type_style(FONT_MONO, 13., 20., FontWeight::NORMAL)
+        self.type_style(FONT_SANS, 13., 20., FontWeight::NORMAL)
     }
     fn t_body_strong(self) -> Self {
-        self.type_style(FONT_MONO, 13., 20., FontWeight::MEDIUM)
+        self.type_style(FONT_SANS, 13., 20., FontWeight::MEDIUM)
     }
     fn t_label(self) -> Self {
-        self.type_style(FONT_MONO, 12., 16., FontWeight::MEDIUM)
+        self.type_style(FONT_SANS, 12., 16., FontWeight::MEDIUM)
     }
     fn t_small(self) -> Self {
-        self.type_style(FONT_MONO, 12., 16., FontWeight::NORMAL)
+        self.type_style(FONT_SANS, 12., 16., FontWeight::NORMAL)
     }
     /// Caption: uppercase is the caller's, as GPUI has no text transform.
     fn t_caption(self) -> Self {
-        self.type_style(FONT_MONO, 11., 14., FontWeight::MEDIUM)
+        self.type_style(FONT_SANS, 11., 14., FontWeight::MEDIUM)
     }
     /// The welcome headline.
     fn t_hero(self) -> Self {
@@ -178,7 +173,7 @@ pub fn kbd(keys: &[&str], p: &Palette) -> Div {
     kbd_in(keys, p.ink_faint, p.line_strong)
 }
 
-/// A shortcut set on a primary fill: bone ink on a faint bone border.
+/// A shortcut set on a primary fill.
 pub fn kbd_on_primary(keys: &[&str], p: &Palette) -> Div {
     kbd_in(keys, p.on_primary, p.on_primary.opacity(0.35))
 }
@@ -195,7 +190,7 @@ fn kbd_in(keys: &[&str], ink: Hsla, border: Hsla) -> Div {
             .border_color(border)
             .rounded(px(3.))
             .text_color(ink)
-            .font_family(FONT_MONO)
+            .font_family(FONT_SANS)
             .text_size(px(11.))
             .line_height(px(15.))
             .child(k.to_string())
@@ -347,7 +342,7 @@ impl RenderOnce for Button {
             .rounded(px(RADIUS_MD))
             .bg(bg)
             .text_color(ink)
-            .font_family(FONT_MONO)
+            .font_family(FONT_SANS)
             .font_weight(FontWeight::NORMAL)
             .text_size(px(font))
             .line_height(px(18.))
@@ -424,115 +419,16 @@ impl Render for Tooltip {
 
 // --- Status ----------------------------------------------------------------
 
-/// The logo's pupil: a disc with its glint cut out, the sign for running.
-pub fn pupil(size: f32) -> Svg {
-    svg().path("icons/pupil.svg").size(px(size)).flex_none()
-}
-
-// --- LoopMark --------------------------------------------------------------
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LoopState {
-    Idle,
-    Thinking,
-}
-
-/// The logo, one ink. `width` is the rendered width in px. Thinking moves
-/// the pupils left and right and blinks, as the `glance` motion does.
-pub fn loop_mark(
-    id: impl Into<ElementId>,
-    width: f32,
-    state: LoopState,
-    color: Hsla,
-) -> AnyElement {
-    let (size, geometry) = loop_geometry(width);
-    let height = (width as f64 * geometry.aspect).round() as f32;
-    let body = svg()
-        .path(SharedString::from(format!("loop/{size}/body.svg")))
-        .absolute()
-        .size_full()
-        .text_color(color);
-    let pupils = svg()
-        .path(SharedString::from(format!("loop/{size}/pupils.svg")))
-        .absolute()
-        .size_full()
-        .text_color(color);
-    let pupils = match state {
-        LoopState::Idle => pupils.into_any_element(),
-        LoopState::Thinking => {
-            // The glance keyframes in view-box units, scaled to this width.
-            let (left, right) = match size {
-                "L" => (-16., 5.),
-                "M" => (-15., 4.5),
-                _ => (-12., 1.5),
-            };
-            let scale = width / 226.;
-            pupils
-                .with_animation(
-                    "glance",
-                    Animation::new(Duration::from_millis(2400)).repeat(),
-                    move |svg, t| {
-                        let (x, y) = glance(t, left, right);
-                        let blink = blink(t);
-                        svg.with_transformation(
-                            Transformation::translate(point(px(x * scale), px(y * scale)))
-                                .with_scaling(size2(1., blink)),
-                        )
-                    },
-                )
-                .into_any_element()
-        }
-    };
-    div()
-        .id(id.into())
-        .relative()
+/// A plain status dot: filled in `color`, or an outline when `filled` is
+/// false.
+pub fn status_dot(size: f32, color: Hsla, filled: bool) -> Div {
+    let dot = div()
         .flex_none()
-        .w(px(width))
-        .h(px(height))
-        .child(body)
-        .child(pupils)
-        .into_any_element()
-}
-
-fn size2(w: f32, h: f32) -> gpui_kit::Size<f32> {
-    gpui_kit::Size {
-        width: w,
-        height: h,
-    }
-}
-
-/// `px-glance`: rest, look left, look right, rest.
-fn glance(t: f32, left: f32, right: f32) -> (f32, f32) {
-    let ease = |x: f32| 1. - (1. - x).powi(3);
-    let lerp = |a: f32, b: f32, x: f32| a + (b - a) * ease(x.clamp(0., 1.));
-    match t {
-        t if t < 0.10 => (0., 0.),
-        t if t < 0.22 => {
-            let x = (t - 0.10) / 0.12;
-            (lerp(0., left, x), lerp(0., 1., x))
-        }
-        t if t < 0.44 => (left, 1.),
-        t if t < 0.56 => {
-            let x = (t - 0.44) / 0.12;
-            (lerp(left, right, x), lerp(1., 2., x))
-        }
-        t if t < 0.76 => (right, 2.),
-        t if t < 0.88 => {
-            let x = (t - 0.76) / 0.12;
-            (lerp(right, 0., x), lerp(2., 0., x))
-        }
-        _ => (0., 0.),
-    }
-}
-
-/// `px-blink`: a quick squash halfway through.
-fn blink(t: f32) -> f32 {
-    if (0.46..0.54).contains(&t) {
-        let x = (t - 0.46) / 0.08;
-        1. - 0.9 * (1. - (2. * x - 1.).abs())
-    } else {
-        1.
-    }
+        .size(px(size))
+        .rounded_full()
+        .border_1()
+        .border_color(color);
+    if filled { dot.bg(color) } else { dot }
 }
 
 // --- Checkbox --------------------------------------------------------------
@@ -613,19 +509,4 @@ pub fn input_frame(state: FieldState, p: &Palette) -> Div {
         })
         .rounded(px(RADIUS_SM))
         .text_color(p.ink_muted)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[::core::prelude::v1::test]
-    fn the_glance_returns_to_rest() {
-        assert_eq!(glance(0.0, -12., 1.5), (0., 0.));
-        assert_eq!(glance(0.3, -12., 1.5), (-12., 1.));
-        assert_eq!(glance(0.6, -12., 1.5), (1.5, 2.));
-        assert_eq!(glance(0.95, -12., 1.5), (0., 0.));
-        assert!(blink(0.5) < 0.2);
-        assert_eq!(blink(0.1), 1.);
-    }
 }

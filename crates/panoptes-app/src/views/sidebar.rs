@@ -12,7 +12,7 @@ use panoptes_core::model::{SessionInfo, SessionState};
 use crate::ds::{Button, Type as _};
 use crate::state::{Action, Dispatch, SidebarModel, SidebarProject, TreeRow};
 use crate::theme::{Palette, PaletteExt as _};
-use crate::views::optic::optic;
+use crate::views::status::status_mark;
 use crate::zoom::px;
 
 /// What the sidebar says before the first project.
@@ -231,7 +231,7 @@ fn git_badge(p: &Palette) -> Div {
 
 /// The state mark in front of a session row.
 fn session_mark(state: SessionState, size: f32) -> impl IntoElement {
-    optic(state, size)
+    status_mark(state, size)
 }
 
 fn session_row(session: &SessionInfo, p: &Palette) -> Div {
@@ -470,7 +470,7 @@ mod tests {
         assert!(root.origin.y < child.origin.y && child.origin.y < other.origin.y);
         let session = f.bounds("sidebar-session-01a255d6");
         assert!(other.origin.y < session.origin.y);
-        f.bounds("optic-running");
+        f.bounds("status-running");
     }
 
     #[::core::prelude::v1::test]

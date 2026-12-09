@@ -1,22 +1,8 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-bone.svg">
-    <img alt="Panoptes" src="docs/media/logo-pupil.svg" width="320">
-  </picture>
-</p>
+# Panoptes
 
-<p align="center">
-  <strong>A read-only watchroom for your coding agents.</strong><br>
-  Every Pi session and every check your repositories already run, per project, in one window.
-</p>
-
-<p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="Platform: macOS 13+" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey.svg">
-  <a href="https://github.com/earendil-works/pi"><img alt="Works with Pi" src="https://img.shields.io/badge/agent-Pi-6f42c1.svg"></a>
-  <img alt="Built with Rust and GPUI" src="https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20GPUI-orange.svg">
-  <img alt="Status: early" src="https://img.shields.io/badge/status-early-yellow.svg">
-</p>
+A read-only watchroom for your coding agents: every Pi session and every
+check your repositories already run, per project, in one window. macOS 13+,
+MIT licensed, early.
 
 ## What it is
 
@@ -43,8 +29,8 @@ projects. ([Why it's built this way](docs/decisions.md#read-do-not-drive-the-wat
   active. Check one or more, name it, and ⌘↵ creates it.
 - **The sidebar.** Your projects with their folder and session counts. Under
   the current one, its folder tree (repositories carry a `git` badge) and its
-  Pi sessions, each with the optic: running while its session file changed in
-  the last 20 seconds, idle otherwise.
+  Pi sessions, each with a status dot: filled (running) while its session
+  file changed in the last 20 seconds, an outline (idle) otherwise.
 - **The check board.** One board per repository in the project: the checks
   found there, in columns by category (style, types, tests, build, security,
   history, runtime), each card with its name, command, what it does and the
@@ -134,7 +120,7 @@ hook checks the format and subject length; `.gitmessage.txt` explains the conven
 | `crates/panoptes-harness` | Neutral session types (`SessionInfo`, `SessionState`, `SessionSource`) and the shared test fixtures |
 | `crates/panoptes-pi` | The Pi adapter: finds Pi's session folder and reads its session files |
 | `crates/panoptes-core` | Everything without a UI: the model, the folder index, ownership, folder trees, the project store and `checks/` (the read-only check scanners and board) |
-| `crates/panoptes-app` | The GPUI app: state and the polling loop, the design system's components (`ds.rs`) and `views/` |
+| `crates/panoptes-app` | The GPUI app: state and the polling loop, colours and fonts (`theme.rs`), shared components (`ds.rs`) and `views/` |
 | `fixtures/` | Fake Pi sessions, fixture repositories and the expected scanner output and board |
 
 Only Pi is supported. The app sees only the neutral session types, so
@@ -153,9 +139,8 @@ sh scripts/make-dmg.sh
 
 The install script leaves the ad hoc signed `Panoptes.app` in
 `target/release/`, and `make-dmg.sh` packs it into
-`target/release/Panoptes_<version>_aarch64.dmg`: a branded window with the
-app next to an Applications shortcut. It drives Finder to lay the window out,
-so run it from a logged-in desktop session. Open a downloaded copy once to
+`target/release/Panoptes_<version>_aarch64.dmg`, a plain volume with the app
+and an Applications shortcut. Open a downloaded copy once to
 check the Open Anyway flow, then attach the .dmg to a GitHub release tagged
 `v<version>`.
 

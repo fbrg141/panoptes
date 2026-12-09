@@ -1,22 +1,19 @@
-//! The design system's tokens, read from `assets/tokens.json` (the one place
-//! they live), as GPUI colours. Panoptes is dark only: black ground, bone ink
-//! and one electric blue, as in `docs/prototype.html`.
+//! The app's colours and fonts: neutral greys, the system fonts and the
+//! system's light or dark appearance. No colours or type of its own.
 
 use crate::zoom::px;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
-use serde_json::Value;
 
-const TOKENS: &str = include_str!("../assets/tokens.json");
+/// The platform's interface font.
+pub const FONT_SANS: &str = ".SystemUIFont";
+/// The platform's monospace font, for commands and paths.
+pub const FONT_MONO: &str = "Menlo";
 
-pub const FONT_SANS: &str = "IBM Plex Sans";
-pub const FONT_MONO: &str = "IBM Plex Mono";
-pub const FONT_DISPLAY: &str = "Gloock";
-
-/// The colours the app's screens use, resolved from the tokens.
+/// The colours the app's screens use.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
-    /// Always true: the tokens have one, dark, appearance.
+    /// Whether this is the dark appearance.
     pub dark: bool,
     pub bg: Hsla,
     pub surface: Hsla,
@@ -40,70 +37,68 @@ pub struct Palette {
     pub error: Hsla,
     pub done: Hsla,
     pub scrim: Hsla,
-    /// The first colour of `shadow-pop`, the drop shadow under floating surfaces.
+    /// The drop shadow under floating surfaces.
     pub shadow: Hsla,
 }
 
 impl Global for Palette {}
 
 impl Palette {
-    /// The palette. `dark` is recorded as given; the colours are the same
-    /// either way, as the tokens have one appearance.
+    /// The palette for a light or a dark window: plain neutral greys and the
+    /// platform's usual blue, with no colour of its own.
     pub fn load(dark: bool) -> Self {
-        let tokens: Value = serde_json::from_str(TOKENS).expect("tokens.json parses");
-        let list = tokens["color"]["tokens"].as_array().expect("colour tokens");
-        let raw = |name: &str| -> String {
-            let token = list
-                .iter()
-                .find(|t| t["name"] == name)
-                .unwrap_or_else(|| panic!("token {name}"));
-            token["value"]
-                .as_str()
-                .unwrap_or_else(|| panic!("token {name} has no single value"))
-                .to_string()
-        };
-        let color = |name: &str| -> Hsla {
-            let mut value = raw(name);
-            // Aliases name another token: `{brand-cobalt}`.
-            while let Some(alias) = value.strip_prefix('{').and_then(|v| v.strip_suffix('}')) {
-                value = raw(alias);
+        if dark {
+            Self {
+                dark,
+                bg: hex("#1E1E1E"),
+                surface: hex("#252525"),
+                surface_raised: hex("#2E2E2E"),
+                surface_overlay: hex("#333333"),
+                line: hex("#3A3A3A"),
+                line_strong: hex("#4A4A4A"),
+                ink: hex("#E6E6E6"),
+                ink_muted: hex("#A0A0A0"),
+                ink_faint: hex("#707070"),
+                primary: hex("#0A84FF"),
+                primary_hover: hex("#3395FF"),
+                on_primary: hex("#FFFFFF"),
+                focus: hex("#0A84FF"),
+                link: hex("#409CFF"),
+                on_focus: hex("#FFFFFF"),
+                selection: hex("#0A84FF40"),
+                running: hex("#30D158"),
+                waiting: hex("#FFD60A"),
+                error: hex("#FF453A"),
+                done: hex("#30D158"),
+                scrim: hex("#00000080"),
+                shadow: hex("#00000080"),
             }
-            hex(&value)
-        };
-        let shadow_pop = tokens["shadow"]["tokens"]
-            .as_array()
-            .and_then(|list| list.iter().find(|t| t["name"] == "shadow-pop"))
-            .and_then(|t| t["value"].as_str())
-            .unwrap_or("0 6px 16px #00000080");
-        let shadow = shadow_pop
-            .split_whitespace()
-            .find(|part| part.starts_with('#'))
-            .map(|h| hex(h.trim_end_matches(',')))
-            .unwrap_or(hsla(0., 0., 0., 0.5));
-        Self {
-            dark,
-            bg: color("bg"),
-            surface: color("surface"),
-            surface_raised: color("surface-raised"),
-            surface_overlay: color("surface-overlay"),
-            line: color("line"),
-            line_strong: color("line-strong"),
-            ink: color("ink"),
-            ink_muted: color("ink-muted"),
-            ink_faint: color("ink-faint"),
-            primary: color("primary"),
-            primary_hover: color("primary-hover"),
-            on_primary: color("on-primary"),
-            focus: color("focus"),
-            link: color("link"),
-            on_focus: color("on-focus"),
-            selection: color("selection"),
-            running: color("running"),
-            waiting: color("waiting"),
-            error: color("error"),
-            done: color("done"),
-            scrim: color("scrim"),
-            shadow,
+        } else {
+            Self {
+                dark,
+                bg: hex("#FFFFFF"),
+                surface: hex("#F5F5F5"),
+                surface_raised: hex("#EBEBEB"),
+                surface_overlay: hex("#FFFFFF"),
+                line: hex("#E0E0E0"),
+                line_strong: hex("#C8C8C8"),
+                ink: hex("#1D1D1F"),
+                ink_muted: hex("#6E6E73"),
+                ink_faint: hex("#9A9AA0"),
+                primary: hex("#007AFF"),
+                primary_hover: hex("#0066D6"),
+                on_primary: hex("#FFFFFF"),
+                focus: hex("#007AFF"),
+                link: hex("#0066D6"),
+                on_focus: hex("#FFFFFF"),
+                selection: hex("#007AFF33"),
+                running: hex("#28A745"),
+                waiting: hex("#B58100"),
+                error: hex("#D70015"),
+                done: hex("#28A745"),
+                scrim: hex("#00000040"),
+                shadow: hex("#00000033"),
+            }
         }
     }
 
@@ -140,34 +135,20 @@ impl PaletteExt for App {
     }
 }
 
-/// Loads the fonts and the palette, and maps it onto the component library's
-/// theme so its inputs, scrollbars and text views match. Panoptes is dark
-/// only, so the appearance argument is accepted and ignored.
-pub fn init(cx: &mut App, _dark_mode: Option<bool>) {
-    let fonts: Vec<std::borrow::Cow<'static, [u8]>> = vec![
-        include_bytes!("../assets/fonts/ibm-plex-sans-latin-400-normal.ttf")
-            .as_slice()
-            .into(),
-        include_bytes!("../assets/fonts/ibm-plex-sans-latin-500-normal.ttf")
-            .as_slice()
-            .into(),
-        include_bytes!("../assets/fonts/ibm-plex-sans-latin-600-normal.ttf")
-            .as_slice()
-            .into(),
-        include_bytes!("../assets/fonts/ibm-plex-mono-latin-400-normal.ttf")
-            .as_slice()
-            .into(),
-        include_bytes!("../assets/fonts/ibm-plex-mono-latin-500-normal.ttf")
-            .as_slice()
-            .into(),
-        include_bytes!("../assets/fonts/gloock-latin-400-normal.ttf")
-            .as_slice()
-            .into(),
-    ];
-    if let Err(error) = cx.text_system().add_fonts(fonts) {
-        eprintln!("Could not load the design system's fonts: {error:#}");
-    }
-    apply(true, cx);
+/// Sets the palette and maps it onto the component library's theme so its
+/// inputs, scrollbars and text views match. `dark_mode` overrides the
+/// system appearance, for tests.
+pub fn init(cx: &mut App, dark_mode: Option<bool>) {
+    let dark = dark_mode.unwrap_or_else(|| is_dark(cx.window_appearance()));
+    apply(dark, cx);
+}
+
+/// Whether a window appearance is a dark one.
+pub fn is_dark(appearance: WindowAppearance) -> bool {
+    matches!(
+        appearance,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    )
 }
 
 /// Switches the palette, and the component theme with it.
@@ -232,7 +213,7 @@ pub fn apply(dark: bool, cx: &mut App) {
         c.warning_foreground = p.bg;
         c.info = p.running;
         c.info_foreground = p.bg;
-        theme.font_family = FONT_MONO.into();
+        theme.font_family = FONT_SANS.into();
         theme.font_size = px(13.);
         theme.mono_font_family = FONT_MONO.into();
         theme.mono_font_size = px(12.5);
@@ -246,25 +227,18 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn tokens_hold_the_prototype_palette() {
-        let p = Palette::load(true);
-        assert_eq!(p.bg, hex("#000000"));
-        assert_eq!(p.surface, hex("#080808"));
-        assert_eq!(p.surface_raised, hex("#111111"));
-        assert_eq!(p.surface_overlay, hex("#181818"));
-        assert_eq!(p.line, hex("#1C1C1C"));
-        assert_eq!(p.line_strong, hex("#2A2A2A"));
-        assert_eq!(p.ink, hex("#F1EDE4"));
-        assert_eq!(p.ink_muted, hex("#8D8A82"));
-        assert_eq!(p.ink_faint, hex("#5F5C55"));
-        // `primary` is an alias of a brand constant.
-        assert_eq!(p.primary, hex("#2A38FF"));
-        assert_eq!(p.error, hex("#F2453A"));
-        assert_eq!(p.scrim, hex("#000000B3"));
+    fn light_and_dark_differ() {
+        assert!(Palette::load(true).dark);
+        assert!(!Palette::load(false).dark);
+        assert_ne!(Palette::load(false).bg, Palette::load(true).bg);
+        assert_ne!(Palette::load(false).ink, Palette::load(true).ink);
     }
 
     #[::core::prelude::v1::test]
-    fn there_is_one_appearance() {
-        assert_eq!(Palette::load(false).bg, Palette::load(true).bg);
+    fn dark_appearances_are_dark() {
+        assert!(is_dark(WindowAppearance::Dark));
+        assert!(is_dark(WindowAppearance::VibrantDark));
+        assert!(!is_dark(WindowAppearance::Light));
+        assert!(!is_dark(WindowAppearance::VibrantLight));
     }
 }

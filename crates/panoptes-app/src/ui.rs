@@ -107,10 +107,10 @@ mod tests {
     use panoptes_core::model::SessionState;
 
     use crate::state::{Action, Dispatch};
-    use crate::views::optic::optic;
+    use crate::views::status::status_mark;
     use crate::views::welcome::welcome;
 
-    /// The shell as `main.rs` opens it, with a running and an idle optic in
+    /// The shell as `main.rs` opens it, with a running and an idle state mark in
     /// the sidebar and, optionally, a toast.
     struct Root {
         focus: FocusHandle,
@@ -121,8 +121,8 @@ mod tests {
     impl Render for Root {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let sidebar = div()
-                .child(optic(SessionState::Running, 18.))
-                .child(optic(SessionState::Idle, 18.));
+                .child(status_mark(SessionState::Running, 18.))
+                .child(status_mark(SessionState::Idle, 18.));
             let main = welcome(false, self.dispatch.clone(), cx);
             super::shell(
                 "projects",
@@ -189,13 +189,12 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn the_optic_renders_running_and_idle() {
+    fn the_state_marks_render_running_and_idle() {
         let mut f = window(None);
-        let running = f.bounds("optic-running");
+        let running = f.bounds("status-running");
         assert_eq!(running.size, size(px(18.), px(18.)));
-        // The sidebar's idle optic is 18 px, the hero's 56 px.
-        let idle = f.bounds("optic-idle").size.width;
-        assert!([px(18.), px(56.)].contains(&idle), "{idle:?}");
+        let idle = f.bounds("status-idle");
+        assert_eq!(idle.size, size(px(18.), px(18.)));
     }
 
     #[::core::prelude::v1::test]

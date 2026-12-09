@@ -45,6 +45,13 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
+                // Follow the system's light or dark appearance.
+                window
+                    .observe_window_appearance(|window, cx| {
+                        theme::apply(theme::is_dark(window.appearance()), cx);
+                        window.refresh();
+                    })
+                    .detach();
                 let list = Box::new(tree::children);
                 cx.new(|cx| Workspace::new(Box::new(backend), list, home, window, cx))
             })

@@ -1,4 +1,4 @@
-//! Panoptes' window, in GPUI: the design system, the theme, the app state
+//! Panoptes' window, in GPUI: the shared components, the theme, the app state
 //! and the views. The binary in `main.rs` opens the window.
 
 pub mod assets;

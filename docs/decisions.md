@@ -5,6 +5,25 @@ record the change here. Entries marked superseded describe the product before
 the [watchroom pivot](#read-do-not-drive-the-watchroom); they stay for their
 reasons, and the code they describe is readable at the `pre-pivot` tag.
 
+## No visual identity
+
+*Decided 2026-12-09.*
+
+Panoptes is a tool for its owner's daily work first, so it carries no brand.
+The logo, the optic, the custom palette and fonts, the app icon and the
+branded .dmg window are removed.
+
+- **Why.** A brand is effort spent on how the tool looks to others before it
+  has proved useful to the one person using it. Plain system defaults keep
+  attention on what it shows.
+- **What it looks like now.** The system font, with the system monospace
+  font for commands and paths; neutral greys that follow the system's light
+  or dark appearance; the platform's usual blue for primary actions. A
+  session's state is a plain dot: filled while it runs, an outline while it
+  is idle. The app uses macOS's generic icon and ships in a plain .dmg.
+- **Where to find the old look.** The commit before this one;
+  `git show <commit>^:crates/panoptes-app/assets/tokens.json` and so on.
+
 ## Read, do not drive: the watchroom
 
 *Decided 2026-12-08. Supersedes [Focus on a Pi-based multi-repo, multi-agent
@@ -190,9 +209,10 @@ performance problem.
 - Logic stays outside views, in the core or tested app models.
 - GPUI comes through an exactly pinned `gpui-kit`; upgrades follow the
   [dependency policy](dependencies.md).
-- The design tool's export is vendored into the app. Tokens and fonts live in
-  `crates/panoptes-app/assets`; icons and logos live in `src/design_assets.rs`.
-  Views use those values rather than defining a second design system.
+- Colours and fonts live in `src/theme.rs` and shared components in
+  `src/ds.rs`; icons live in `src/design_assets.rs`. Views use those rather
+  than defining their own. (The vendored design-tool export was removed by
+  [No visual identity](#no-visual-identity).)
 
 ## Drive `pi --mode rpc`, not Pi's Node SDK
 

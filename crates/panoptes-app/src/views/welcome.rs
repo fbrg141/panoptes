@@ -2,12 +2,10 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use panoptes_core::model::SessionState;
 
 use crate::ds::{Button, Type as _};
 use crate::state::{Action, Dispatch};
 use crate::theme::PaletteExt as _;
-use crate::views::optic::optic;
 use crate::zoom::px;
 
 /// What the hero explains, word for word from the prototype.
@@ -37,10 +35,8 @@ pub fn welcome(has_projects: bool, dispatch: Dispatch, cx: &App) -> Div {
                 .flex()
                 .flex_col()
                 .items_center()
-                .child(optic(SessionState::Idle, 56.))
                 .child(
                     div()
-                        .mt(px(16.))
                         .mb(px(6.))
                         .t_hero()
                         .text_color(p.ink)

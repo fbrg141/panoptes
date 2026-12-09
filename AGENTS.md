@@ -13,8 +13,7 @@ or a check. It is one Rust app with a GPUI UI;
 | `crates/panoptes-harness` | Neutral session types (`SessionInfo`, `SessionState`, `SessionSource`) and the shared test fixtures (`fixtures` feature) |
 | `crates/panoptes-pi` | The Pi adapter: finds Pi's session folder and reads its session files |
 | `crates/panoptes-core` | Everything without a UI: `model.rs` (the frozen contract), the folder index, ownership, folder trees, the project store and `checks/` (the read-only check scanners and board) |
-| `crates/panoptes-app` | The GPUI app: `state.rs` (the app's frozen contract), `store.rs` and `backend.rs` (state and the polling loop), `ds.rs` (design system components), `views/` (rendering), `fixtures.rs` (the prototype as data) |
-| `crates/panoptes-app/assets` | The design system's tokens (`tokens.json`) and fonts; `src/design_assets.rs` holds its icons and logos |
+| `crates/panoptes-app` | The GPUI app: `state.rs` (the app's frozen contract), `store.rs` and `backend.rs` (state and the polling loop), `theme.rs` (colours and fonts), `ds.rs` (shared components), `views/` (rendering), `fixtures.rs` (the prototype as data) |
 | `fixtures/` | Fake Pi sessions, fixture repositories and the expected scanner output and board |
 
 ## Rules
@@ -29,10 +28,12 @@ or a check. It is one Rust app with a GPUI UI;
 - **The contracts are frozen.** `panoptes-core/src/model.rs`,
   `panoptes-app/src/state.rs` and `panoptes_core::checks::normalize_command`
   change only through the integrator, never in a task branch.
-- **Style only through the design system.** Use its components in `ds.rs`
-  first, then the palette's tokens and the type scale. No raw colours and no
-  emoji. Sizes go through `crate::zoom::px`, so the window zooms. A session's
-  state shows as the optic, running or idle.
+- **No visual identity.** Panoptes uses system fonts, neutral greys that
+  follow the system appearance, and no logo or brand colours
+  ([why](docs/decisions.md#no-visual-identity)). Use the components in
+  `ds.rs` first, then the palette in `theme.rs` and the type scale. No raw
+  colours and no emoji. Sizes go through `crate::zoom::px`, so the window
+  zooms. A session's state shows as the status dot, running or idle.
 - Logic goes where it can be tested without a window: the adapter, core,
   the app's store or a view's pure functions. Keep rendering thin.
 - Add or update a test with every behaviour change. Test against `fixtures/`

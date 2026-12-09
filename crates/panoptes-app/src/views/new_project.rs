@@ -14,12 +14,11 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use panoptes_core::model::{KnownFolder, SessionState};
+use panoptes_core::model::KnownFolder;
 
 use crate::ds::{self, Button, RADIUS_SM, Type as _};
 use crate::state::{Action, Dispatch, NewProjectModel};
 use crate::theme::{Palette, PaletteExt as _};
-use crate::views::optic::optic;
 use crate::zoom::px;
 
 actions!(new_project, [Create, Leave]);
@@ -326,10 +325,8 @@ impl Render for NewProjectView {
                 ds::v_flex_gap(0.)
                     .w(px(560.))
                     .items_center()
-                    .child(optic(SessionState::Idle, 56.))
                     .child(
                         div()
-                            .mt(px(16.))
                             .mb(px(6.))
                             .t_hero()
                             .text_color(p.ink)

@@ -35,9 +35,8 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 cargo build --release -p panoptes-app
 
 rm -rf "$built"
-mkdir -p "$built/Contents/MacOS" "$built/Contents/Resources"
+mkdir -p "$built/Contents/MacOS"
 cp target/release/panoptes "$built/Contents/MacOS/panoptes"
-cp crates/panoptes-app/bundle/icon.icns "$built/Contents/Resources/icon.icns"
 cat >"$built/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -51,8 +50,6 @@ cat >"$built/Contents/Info.plist" <<PLIST
 	<string>dev.panoptes.app</string>
 	<key>CFBundleExecutable</key>
 	<string>panoptes</string>
-	<key>CFBundleIconFile</key>
-	<string>icon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

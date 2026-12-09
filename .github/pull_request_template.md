@@ -36,6 +36,6 @@ item N/A with a short reason instead of leaving an applicable item unchecked. --
 - [ ] User-facing behavior was exercised manually on macOS, including accessibility and visual states where relevant.
 - [ ] Pi adapter changes were tried against a real Pi session folder; otherwise this is N/A.
 - [ ] Project store changes keep reading existing `projects.json` files; otherwise this is N/A.
-- [ ] Panoptes still only reads, and harness-neutral boundaries, the frozen contracts and design-system tokens remain intact.
+- [ ] Panoptes still only reads, and harness-neutral boundaries, the frozen contracts and the theme in `theme.rs` remain intact.
 - [ ] User docs, developer docs, and shortcuts are updated where behavior or workflows changed.
 - [ ] No secrets, prompt/file contents in event logs, debug leftovers, or unrelated generated artifacts are included.
