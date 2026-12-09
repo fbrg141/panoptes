@@ -22,9 +22,8 @@ font scaling when interaction or layout changes. Write N/A for backend-only PRs.
 
 ## Compatibility and risk
 
-<!-- Note effects on existing sessions, worktrees, settings, and stores; rollout
-or rollback concerns; and any remaining risk. For SQLite changes, describe the
-migration and evidence that an existing store still opens. Write N/A if none. -->
+<!-- Note effects on existing sessions, projects, and the project store; rollout
+or rollback concerns; and any remaining risk. Write N/A if none. -->
 
 ## Definition of done
 
@@ -35,8 +34,8 @@ item N/A with a short reason instead of leaving an applicable item unchecked. --
 - [ ] Behavior changes have automated tests, including relevant regression, failure, and boundary cases.
 - [ ] `sh scripts/check.sh` passes locally; its result is recorded under Verification.
 - [ ] User-facing behavior was exercised manually on macOS, including accessibility and visual states where relevant.
-- [ ] Pi adapter, event, or history changes pass `sh scripts/smoke.sh` with a real Pi; otherwise this is N/A.
-- [ ] SQLite changes append a migration and test upgrade/reopen with existing data; otherwise this is N/A.
-- [ ] Harness-neutral boundaries, the event contract, and design-system tokens remain intact.
+- [ ] Pi adapter changes were tried against a real Pi session folder; otherwise this is N/A.
+- [ ] Project store changes keep reading existing `projects.json` files; otherwise this is N/A.
+- [ ] Panoptes still only reads, and harness-neutral boundaries, the frozen contracts and design-system tokens remain intact.
 - [ ] User docs, developer docs, and shortcuts are updated where behavior or workflows changed.
 - [ ] No secrets, prompt/file contents in event logs, debug leftovers, or unrelated generated artifacts are included.

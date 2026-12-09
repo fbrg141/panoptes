@@ -17,5 +17,4 @@
 # Refs: #123
 # BREAKING CHANGE: explain the impact and required migration.
 #
-# Before committing, run sh scripts/check.sh. Use scripts/smoke.sh as well when
-# changing the Pi adapter, event contract, or history behavior.
+# Before committing, run sh scripts/check.sh.
