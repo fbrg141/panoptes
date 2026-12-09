@@ -1,7 +1,7 @@
 # Runs `scripts/check.sh`, the same script the pre-push hook runs, on every
 # pull request and every push to main. Panoptes is a macOS app, so the job
-# runs on macOS. A real Pi is not needed: the adapter tests use
-# crates/panoptes-pi/tests/fixtures/fake_pi.py.
+# runs on macOS. The tests use fixtures/ through panoptes_harness::fixtures,
+# so a real Pi is not needed.
 name: Check
 
 on:
@@ -28,8 +28,4 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      # The Pi extension's own tests run on Node, which Pi needs anyway.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
       - run: sh scripts/check.sh
