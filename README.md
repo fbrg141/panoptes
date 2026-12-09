@@ -121,8 +121,8 @@ Tests run against fake Pi sessions and fixture repositories in `fixtures/`,
 never against a real Pi or your home folder.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/),
-for example `feat(app): add appearance settings`. The `commit-msg` hook checks
-the format and subject length; `.gitmessage.txt` explains the convention.
+for example `feat(app): show a repository check board`. The `commit-msg`
+hook checks the format and subject length; `.gitmessage.txt` explains the convention.
 [AGENTS.md](AGENTS.md) is the contributor and agent guide,
 [docs/decisions.md](docs/decisions.md) records the design decisions and
 [docs/dependencies.md](docs/dependencies.md) the dependency policy.

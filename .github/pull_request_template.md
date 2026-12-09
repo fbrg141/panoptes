@@ -17,8 +17,8 @@ manual steps, and edge cases. Explain why any check below is not applicable. -->
 ## UI evidence
 
 <!-- For user-visible changes, attach before/after screenshots or a recording.
-Cover light and dark appearances when styling changes, and keyboard/focus or
-font scaling when interaction or layout changes. Write N/A for backend-only PRs. -->
+Cover keyboard/focus or font scaling when interaction or layout changes.
+Write N/A for backend-only PRs. -->
 
 ## Compatibility and risk
 
