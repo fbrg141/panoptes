@@ -56,7 +56,7 @@ pub struct SidebarProject {
     /// The project's folder trees, flattened in display order: each project
     /// folder at depth 0, then the children of every expanded row.
     pub tree: Vec<TreeRow>,
-    /// The sessions that belong to the project, newest first.
+    /// The running sessions that belong to the project, newest first.
     pub sessions: Vec<SessionInfo>,
 }
 

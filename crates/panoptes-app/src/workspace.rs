@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use panoptes_core::checks::scan_repo;
-use panoptes_core::model::{Project, SessionSource, Snapshot, TreeNode};
+use panoptes_core::model::{Project, SessionSource, SessionState, Snapshot, TreeNode};
 use panoptes_core::ownership::{counts, sessions_of};
 use panoptes_core::store::ProjectStore;
 use panoptes_core::{folders, tree};
@@ -120,22 +120,25 @@ pub fn root_node(path: &Path) -> TreeNode {
 }
 
 /// The sidebar: every project with its counts, its folder trees and the
-/// sessions it owns. `root` gives each project folder's top node.
+/// running sessions it owns. The count still covers every owned session. `root` gives each project folder's top node.
 pub fn sidebar_model(state: &State, home: &Path, root: &dyn Fn(&Path) -> TreeNode) -> SidebarModel {
     let snapshot = &state.snapshot;
     let projects = snapshot
         .projects
         .iter()
         .map(|project| {
-            let sessions: Vec<_> = sessions_of(&snapshot.sessions, &project.folders, home)
+            let owned = sessions_of(&snapshot.sessions, &project.folders, home);
+            let session_count = count(owned.len());
+            let sessions = owned
                 .into_iter()
+                .filter(|s| s.state == SessionState::Running)
                 .cloned()
                 .collect();
             SidebarProject {
                 id: project.id.clone(),
                 name: project.name.clone(),
                 folder_count: count(project.folders.len()),
-                session_count: count(sessions.len()),
+                session_count,
                 current: state.screen == Screen::Project(project.id.clone()),
                 tree: project
                     .folders
@@ -405,7 +408,7 @@ mod tests {
         };
         assert!(project.current);
         assert_eq!((project.folder_count, project.session_count), (2, 3));
-        assert_eq!(ids(&project.sessions), ["01a255d6", "01a2510f", "01a251b3"]);
+        assert_eq!(ids(&project.sessions), ["01a255d6"]);
         let paths: Vec<_> = project.tree.iter().map(|r| r.node.path.clone()).collect();
         assert_eq!(paths, [PathBuf::from(PANOPTES), PathBuf::from(PROTOTYPES)]);
         let other = sidebar_model(&state(Screen::Welcome), home, &fixture_root);
@@ -612,8 +615,12 @@ mod tests {
                 .any(|(p, _)| p.ends_with("brenock.one.prototypes/prototypes"))
         );
         assert_eq!(project.session_count, 28);
-        assert!(ids(&project.sessions).contains(&"01a255d6"));
-        assert!(ids(&project.sessions).contains(&"01a2510f"));
+        assert!(
+            project
+                .sessions
+                .iter()
+                .all(|s| s.state == SessionState::Running)
+        );
 
         let page = page.unwrap();
         assert_eq!((page.folder_count, page.repo_count), (2, 2));
@@ -627,7 +634,7 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn the_next_poll_shows_a_touched_or_new_session_running() {
+    fn the_next_poll_shows_a_touched_or_new_session_and_hides_idle_ones() {
         let home = FixtureHome::new();
         let dir = tempfile::tempdir().unwrap();
         let panoptes = home.path("~/code/personal/panoptes");
@@ -638,10 +645,7 @@ mod tests {
         });
         let sessions =
             |w: &mut Harness| w.read(|ws, _| ws.sidebar_model.projects[0].sessions.clone());
-        assert_eq!(
-            state_of(&sessions(&mut w), "01a2510f"),
-            Some(SessionState::Idle)
-        );
+        assert_eq!(state_of(&sessions(&mut w), "01a2510f"), None);
 
         home.touch("01a2510f");
         new_session(&home, "feedbeef", &panoptes.join("crates"));
