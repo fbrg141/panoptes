@@ -49,10 +49,8 @@ sh scripts/check.sh
 ```
 
 Updates must preserve the workspace's declared Rust MSRV unless changing that
-MSRV is an explicit, documented part of the change. Run
-`scripts/smoke.sh` when an update could affect the Pi adapter. GPUI upgrades
-and other high-impact runtime updates also need a manual application smoke
-test.
+MSRV is an explicit, documented part of the change. GPUI upgrades and other
+high-impact runtime updates also need a manual application smoke test.
 
 For a new direct dependency, first consider whether the existing standard or
 workspace libraries already solve the problem. Review its maintenance,
