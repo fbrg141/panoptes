@@ -185,10 +185,19 @@ impl Sidebar {
     }
 
     /// One repository in the filtered list, without a twisty: the filter
-    /// shows matches, not the tree.
-    fn repository_row(node: &TreeNode, p: &Palette) -> Stateful<Div> {
+    /// shows matches, not the tree. Clicking it shows only its checks.
+    fn repository_row(
+        &self,
+        project: &SidebarProject,
+        node: &TreeNode,
+        p: &Palette,
+    ) -> Stateful<Div> {
         let selector = format!("sidebar-repo-{}", node.path.display());
+        let selected = project.current && self.model.selected_repo.as_ref() == Some(&node.path);
         let (raised, ink) = (p.surface_raised, p.ink);
+        let dispatch = self.dispatch.clone();
+        let project_id = project.id.clone();
+        let repo = node.path.clone();
         div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector)
@@ -200,13 +209,25 @@ impl Sidebar {
             .py(px(3.))
             .t_small()
             .text_color(p.ink_muted)
+            .cursor_pointer()
             .hover(move |s| s.bg(raised).text_color(ink))
+            .when(selected, |el| el.bg(p.surface_raised).text_color(p.ink))
             .child(div().w(px(10.)).flex_none())
             .child(div().flex_1().truncate().child(node.name.clone()))
             .when(node.is_git, |el| el.child(git_badge(p)))
+            .on_click(move |_, window, cx| {
+                dispatch(
+                    Action::SelectRepository {
+                        project: project_id.clone(),
+                        repo: repo.clone(),
+                    },
+                    window,
+                    cx,
+                )
+            })
     }
 
-    fn tree_row(&self, row: &TreeRow, p: &Palette) -> Stateful<Div> {
+    fn tree_row(&self, project: &SidebarProject, row: &TreeRow, p: &Palette) -> Stateful<Div> {
         let path = row.node.path.clone();
         let selector = format!("sidebar-tree-{}", path.display());
         let toggle = {
@@ -219,8 +240,36 @@ impl Sidebar {
                 }
             }
         };
+        let activate = {
+            let dispatch = self.dispatch.clone();
+            let toggle = toggle.clone();
+            let project_id = project.id.clone();
+            let repo = path.clone();
+            let selectable = row.node.is_git
+                && project
+                    .repositories
+                    .iter()
+                    .any(|candidate| candidate.path == path);
+            move |window: &mut Window, cx: &mut App| {
+                if selectable {
+                    dispatch(
+                        Action::SelectRepository {
+                            project: project_id.clone(),
+                            repo: repo.clone(),
+                        },
+                        window,
+                        cx,
+                    );
+                } else {
+                    toggle(window, cx);
+                }
+            }
+        };
         let on_key = toggle.clone();
+        let twisty_toggle = toggle.clone();
+        let selected = self.model.selected_repo.as_ref() == Some(&path);
         let (raised, ink) = (p.surface_raised, p.ink);
+        let twisty_selector = format!("sidebar-twisty-{}", path.display());
         let el = div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector)
@@ -235,10 +284,24 @@ impl Sidebar {
             .cursor_pointer()
             .hover(move |s| s.bg(raised).text_color(ink))
             .focus(move |s| s.bg(raised).text_color(ink))
-            .child(div().w(px(10.)).flex_none().child(twisty(row)))
+            .when(selected, |el| el.bg(p.surface_raised).text_color(p.ink))
+            .child(
+                div()
+                    .id(SharedString::from(twisty_selector.clone()))
+                    .debug_selector(move || twisty_selector)
+                    .w(px(10.))
+                    .flex_none()
+                    .child(twisty(row))
+                    .when(row.node.has_children, |el| {
+                        el.cursor_pointer().on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            twisty_toggle(window, cx);
+                        })
+                    }),
+            )
             .child(div().flex_1().truncate().child(row.node.name.clone()))
             .when(row.node.is_git, |el| el.child(git_badge(p)))
-            .on_click(move |_, window, cx| toggle(window, cx))
+            .on_click(move |_, window, cx| activate(window, cx))
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                     on_key(window, cx)
@@ -299,12 +362,12 @@ impl Render for Sidebar {
         let query = self.query.trim();
         if query.is_empty() {
             for project in &self.model.projects {
-                let tree = div()
-                    .pt(px(2.))
-                    .pb(px(4.))
-                    .flex()
-                    .flex_col()
-                    .children(project.tree.iter().map(|row| self.tree_row(row, &p)));
+                let tree = div().pt(px(2.)).pb(px(4.)).flex().flex_col().children(
+                    project
+                        .tree
+                        .iter()
+                        .map(|row| self.tree_row(project, row, &p)),
+                );
                 list = list.child(self.project(project, &p)).child(tree);
             }
         } else {
@@ -322,7 +385,7 @@ impl Render for Sidebar {
                 let rows = div().pt(px(2.)).pb(px(4.)).flex().flex_col().children(
                     matches
                         .into_iter()
-                        .map(|repo| Self::repository_row(repo, &p)),
+                        .map(|repo| self.repository_row(project, repo, &p)),
                 );
                 list = list.child(self.project(project, &p)).child(rows);
             }
@@ -394,8 +457,12 @@ mod tests {
                 folder_count: project.folders.len() as u32,
                 current: true,
                 tree,
-                repositories: Vec::new(),
+                repositories: vec![
+                    repository(PANOPTES, "panoptes"),
+                    repository(PROTOTYPES, "brenock.one.prototypes"),
+                ],
             }],
+            ..SidebarModel::default()
         }
     }
 
@@ -413,11 +480,10 @@ mod tests {
     /// The prototype project with the repositories inside it.
     fn with_repositories() -> SidebarModel {
         let mut model = model(&[]);
-        model.projects[0].repositories = vec![
-            repository(PANOPTES, "panoptes"),
-            repository(PROTOTYPES, "brenock.one.prototypes"),
-            repository("/Users/uros/code/brenock/brenock.vendor", "brenock.vendor"),
-        ];
+        model.projects[0].repositories.push(repository(
+            "/Users/uros/code/brenock/brenock.vendor",
+            "brenock.vendor",
+        ));
         model
     }
 
@@ -547,6 +613,14 @@ mod tests {
         assert!(!f.shown(&format!("sidebar-repo-{PROTOTYPES}")));
         assert!(!f.shown(&format!("sidebar-tree-{PANOPTES}")));
         assert!(!f.shown("sidebar-no-matches"));
+        f.click("sidebar-repo-/Users/uros/code/brenock/brenock.vendor");
+        assert_eq!(
+            *f.actions.borrow(),
+            vec![Action::SelectRepository {
+                project: fixtures::project().id,
+                repo: PathBuf::from("/Users/uros/code/brenock/brenock.vendor"),
+            }]
+        );
     }
 
     #[::core::prelude::v1::test]
@@ -589,13 +663,23 @@ mod tests {
         let mut f = window(leaf);
         f.click(&format!("sidebar-tree-{PANOPTES}"));
         f.click(&format!("sidebar-tree-{PROTOTYPES}"));
+        f.click(&format!("sidebar-twisty-{PANOPTES}"));
         f.click("sidebar-project-p1");
         f.click("sidebar-new-project");
+        let project = fixtures::project().id;
         assert_eq!(
             *f.actions.borrow(),
             vec![
+                Action::SelectRepository {
+                    project: project.clone(),
+                    repo: PathBuf::from(PANOPTES),
+                },
+                Action::SelectRepository {
+                    project: project.clone(),
+                    repo: PathBuf::from(PROTOTYPES),
+                },
                 Action::ToggleTree(PathBuf::from(PANOPTES)),
-                Action::SelectProject(fixtures::project().id),
+                Action::SelectProject(project),
                 Action::OpenNewProject,
             ]
         );
@@ -604,7 +688,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn the_toggled_row_keeps_the_focus() {
         let mut f = window(model(&[]));
-        f.click(&format!("sidebar-tree-{PANOPTES}"));
+        f.click(&format!("sidebar-twisty-{PANOPTES}"));
         assert!(f.focused(PANOPTES));
         let sidebar = f.sidebar.clone();
         f.cx.update(|_, cx| {
@@ -618,7 +702,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn enter_on_a_focused_row_toggles_it() {
         let mut f = window(model(&[]));
-        f.click(&format!("sidebar-tree-{PANOPTES}"));
+        f.click(&format!("sidebar-twisty-{PANOPTES}"));
         f.cx.simulate_keystrokes("enter");
         f.cx.run_until_parked();
         let toggle = Action::ToggleTree(PathBuf::from(PANOPTES));

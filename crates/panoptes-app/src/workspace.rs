@@ -122,7 +122,7 @@ pub fn root_node(path: &Path) -> TreeNode {
 
 /// The sidebar: every project with its folder count and its folder trees.
 /// `root` gives each project folder's top node; `repositories` gives the
-/// git repositories inside a project for the filter.
+/// git repositories inside a project.
 pub fn sidebar_model(
     state: &State,
     root: &dyn Fn(&Path) -> TreeNode,
@@ -145,7 +145,10 @@ pub fn sidebar_model(
             repositories: repository_nodes(project, &repositories(project)),
         })
         .collect();
-    SidebarModel { projects }
+    SidebarModel {
+        projects,
+        selected_repo: state.selected_repo.clone(),
+    }
 }
 
 /// `repos` as tree nodes named by their path relative to a project folder.
@@ -178,23 +181,31 @@ fn repository_nodes(project: &Project, repos: &[PathBuf]) -> Vec<TreeNode> {
         .collect()
 }
 
-/// A project's page: its counts and one board per folder, `None` for a
-/// folder the backend has no board for.
-pub fn page_model(project: &Project, snapshot: &Snapshot) -> ProjectPage {
+/// A project's page: its counts and one board per repository inside the
+/// project, or only `selected_repo`'s board when one is selected. A
+/// repository the backend has no board for yet shows as not scanned.
+pub fn page_model(
+    project: &Project,
+    snapshot: &Snapshot,
+    selected_repo: Option<&Path>,
+    repositories: &[PathBuf],
+) -> ProjectPage {
     let counts = counts(project);
+    let board_for = |repo: &PathBuf| FolderBoard {
+        folder: repo.clone(),
+        board: snapshot.boards.get(repo).cloned(),
+    };
+    let boards = match selected_repo {
+        Some(repo) => vec![board_for(&repo.to_path_buf())],
+        None => repositories.iter().map(board_for).collect(),
+    };
     ProjectPage {
         id: project.id.clone(),
         name: project.name.clone(),
         folder_count: counts.folders,
         repo_count: counts.repos,
-        boards: project
-            .folders
-            .iter()
-            .map(|folder| FolderBoard {
-                folder: folder.clone(),
-                board: snapshot.boards.get(folder).cloned(),
-            })
-            .collect(),
+        boards,
+        selected_repo: selected_repo.map(Path::to_path_buf),
         confirm_remove: false,
     }
 }
@@ -284,9 +295,16 @@ impl Workspace {
                 .projects
                 .iter()
                 .find(|p| &p.id == id)
-                .map(|p| ProjectPage {
-                    confirm_remove: state.confirm_remove.as_ref() == Some(&p.id),
-                    ..page_model(p, &state.snapshot)
+                .map(|p| {
+                    let repos = repositories(p);
+                    let selected = state
+                        .selected_repo
+                        .as_deref()
+                        .filter(|repo| repos.iter().any(|candidate| candidate == repo));
+                    ProjectPage {
+                        confirm_remove: state.confirm_remove.as_ref() == Some(&p.id),
+                        ..page_model(p, &state.snapshot, selected, &repos)
+                    }
                 }),
             _ => None,
         };
@@ -449,13 +467,31 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn the_page_has_a_board_per_folder_when_one_was_built() {
+    fn the_page_has_a_board_per_repository_when_one_was_built() {
         let snapshot = fixtures::snapshot();
-        let page = page_model(&snapshot.projects[0], &snapshot);
+        let repos = vec![PathBuf::from(PANOPTES), PathBuf::from(PROTOTYPES)];
+        let page = page_model(&snapshot.projects[0], &snapshot, None, &repos);
         assert_eq!((page.name.as_str(), page.folder_count), ("panoptes", 2));
+        assert_eq!(page.selected_repo, None);
         assert_eq!(page.boards[0].board, Some(fixtures::panoptes_board()));
         assert_eq!(page.boards[1].folder, PathBuf::from(PROTOTYPES));
         assert_eq!(page.boards[1].board, None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn selecting_a_repository_shows_only_its_board() {
+        let snapshot = fixtures::snapshot();
+        let repos = vec![PathBuf::from(PANOPTES), PathBuf::from(PROTOTYPES)];
+        let page = page_model(
+            &snapshot.projects[0],
+            &snapshot,
+            Some(Path::new(PROTOTYPES)),
+            &repos,
+        );
+        assert_eq!(page.selected_repo, Some(PathBuf::from(PROTOTYPES)));
+        assert_eq!(page.boards.len(), 1);
+        assert_eq!(page.boards[0].folder, PathBuf::from(PROTOTYPES));
+        assert_eq!(page.boards[0].board, None);
     }
 
     #[::core::prelude::v1::test]
@@ -618,6 +654,22 @@ mod tests {
         let mut board: panoptes_core::model::CheckBoard = serde_json::from_str(&text).unwrap();
         board.repo = panoptes;
         assert_eq!(page.boards[0].board, Some(board));
+
+        let project_id = w.read(|ws, cx| ws.store.read(cx).state.snapshot.projects[0].id.clone());
+        w.act(Action::SelectRepository {
+            project: project_id,
+            repo: prototypes.clone(),
+        });
+        let (page, selected) = w.read(|ws, _| {
+            (
+                ws.page.clone().unwrap(),
+                ws.sidebar_model.selected_repo.clone(),
+            )
+        });
+        assert_eq!(selected, Some(prototypes.clone()));
+        assert_eq!(page.selected_repo, Some(prototypes.clone()));
+        assert_eq!(page.boards.len(), 1);
+        assert_eq!(page.boards[0].folder, prototypes);
     }
 
     #[::core::prelude::v1::test]

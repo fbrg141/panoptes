@@ -23,6 +23,11 @@ pub enum Action {
         folders: Vec<PathBuf>,
     },
     SelectProject(ProjectId),
+    /// Show only this repository's checks on its project's page.
+    SelectRepository {
+        project: ProjectId,
+        repo: PathBuf,
+    },
     /// Expand or collapse a folder in the sidebar tree.
     ToggleTree(PathBuf),
     /// Remove project on the project page: ask to confirm first.
@@ -50,6 +55,9 @@ pub enum Screen {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SidebarModel {
     pub projects: Vec<SidebarProject>,
+    /// The repository whose checks the project page shows, if one is
+    /// selected.
+    pub selected_repo: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,16 +90,21 @@ pub struct ProjectPage {
     pub name: String,
     pub folder_count: u32,
     pub repo_count: u32,
-    /// One board per project folder, in the project's folder order.
+    /// One board per repository inside the project, in the project's
+    /// folder order, or only the selected repository's board.
     pub boards: Vec<FolderBoard>,
+    /// The selected repository whose board is shown, or `None` for every
+    /// repository.
+    pub selected_repo: Option<PathBuf>,
     /// The user asked to remove the project and has not confirmed yet.
     pub confirm_remove: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderBoard {
+    /// The repository path.
     pub folder: PathBuf,
-    /// `None` while the folder has not been scanned yet or is not a
-    /// repository; an empty board means scanned with no checks found.
+    /// `None` while the repository has not been scanned yet; an empty board
+    /// means scanned with no checks found.
     pub board: Option<CheckBoard>,
 }

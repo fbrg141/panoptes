@@ -2,7 +2,7 @@
 //! the app a whole [`Snapshot`] each time. The poll itself lives in
 //! [`Poller`], so it is tested without a thread.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
@@ -134,17 +134,14 @@ impl Poller {
     }
 }
 
-/// Every git folder among the projects' folders, without repeats.
+/// Every git repository inside the projects' folders, without repeats:
+/// each folder that is a repository and its direct git children.
 fn repos(projects: &[Project]) -> Vec<PathBuf> {
-    let mut repos: Vec<PathBuf> = projects
-        .iter()
-        .flat_map(|p| &p.folders)
-        .filter(|folder| folder.join(".git").exists())
-        .cloned()
-        .collect();
-    repos.sort();
-    repos.dedup();
-    repos
+    let mut repos = BTreeSet::new();
+    for project in projects {
+        repos.extend(panoptes_core::counts::repositories(&project.folders));
+    }
+    repos.into_iter().collect()
 }
 
 /// The mtime of each scanned file, `None` for one that is gone.
@@ -294,6 +291,22 @@ pub(crate) mod tests {
         poller.poll();
         poller.poll();
         assert_eq!(builds.load(Ordering::SeqCst), 3, "the hook went away");
+    }
+
+    #[test]
+    fn a_repository_inside_a_project_folder_gets_a_board() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("parent");
+        let child = parent.join("child");
+        std::fs::create_dir_all(child.join(".git")).unwrap();
+        std::fs::write(child.join("hook"), "x").unwrap();
+        let plain = dir.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        let builds = Arc::new(AtomicUsize::new(0));
+        let projects = vec![project(vec![parent, plain])];
+        let mut poller = Poller::new(fake_sources(projects, builds));
+        let snapshot = poller.poll();
+        assert_eq!(snapshot.boards.keys().collect::<Vec<_>>(), [&child]);
     }
 
     #[test]

@@ -125,6 +125,11 @@ pub fn project_page(page: &ProjectPage, dispatch: Dispatch, cx: &App) -> Statefu
         .iter()
         .enumerate()
         .map(|(index, folder)| folder_board(index, folder, p));
+    let label = if page.selected_repo.is_some() {
+        "VERIFICATION SET UP IN THE REPOSITORY"
+    } else {
+        LABEL
+    };
     div()
         .id("project-page")
         .size_full()
@@ -147,6 +152,21 @@ pub fn project_page(page: &ProjectPage, dispatch: Dispatch, cx: &App) -> Statefu
                                 .t_page_title()
                                 .text_color(p.ink),
                         )
+                        .when(page.selected_repo.is_some(), |row| {
+                            let id = page.id.clone();
+                            let dispatch = dispatch.clone();
+                            row.child(
+                                div().debug_selector(|| "project-all-repos".into()).child(
+                                    Button::new("project-all-repos")
+                                        .ghost()
+                                        .small()
+                                        .label("All repositories")
+                                        .on_click(move |_, window, cx| {
+                                            dispatch(Action::SelectProject(id.clone()), window, cx)
+                                        }),
+                                ),
+                            )
+                        })
                         .when(!page.confirm_remove, |row| {
                             row.child(remove_button(page, dispatch.clone()))
                         }),
@@ -161,7 +181,7 @@ pub fn project_page(page: &ProjectPage, dispatch: Dispatch, cx: &App) -> Statefu
                     col.child(confirm_remove(page, dispatch, p))
                 })
                 .child(
-                    text(LABEL)
+                    text(label)
                         .mt(px(24.))
                         .mb(px(8.))
                         .t_caption()
@@ -451,6 +471,7 @@ mod tests {
             folder_count: boards.len() as u32,
             repo_count: 2,
             boards,
+            selected_repo: None,
             confirm_remove: false,
         }
     }
@@ -550,6 +571,27 @@ mod tests {
                 "{empty:?} is hidden"
             );
         }
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_selected_repository_offers_the_way_back_to_all() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        let dispatch: Dispatch = Rc::new(move |action, _, _| log.borrow_mut().push(action));
+        let selected = ProjectPage {
+            selected_repo: Some(PathBuf::from(PROTOTYPES)),
+            ..page(vec![FolderBoard {
+                folder: PathBuf::from(PROTOTYPES),
+                board: Some(panoptes_board()),
+            }])
+        };
+        let mut cx = render_with(selected, dispatch);
+        assert_texts(&mut cx, &["VERIFICATION SET UP IN THE REPOSITORY"]);
+        click(&mut cx, "project-all-repos");
+        assert_eq!(
+            *seen.borrow(),
+            vec![Action::SelectProject(ProjectId("p1".into()))]
+        );
     }
 
     #[::core::prelude::v1::test]

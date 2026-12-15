@@ -25,14 +25,16 @@ It does not read agent sessions for now
   opens the system folder picker. Every folder you pick is listed and
   checked; name the project and ⌘↵ creates it.
 - **The sidebar.** Your projects with their folder counts, and under each
-  its folder tree (repositories carry a `git` badge). The filter field
-  narrows every project to its repositories: type a name or path and only
-  the matching repositories stay, without their folders.
-- **The check board.** One board per repository in the project: the checks
-  found there, in columns by category (style, types, tests, build, security,
-  history, runtime), each card with its name, command, what it does and the
-  file it comes from. A summary line says how many checks there are, how many
-  run before every push and again in CI, and how many only run by hand.
+  its folder tree (repositories carry a `git` badge). Click a repository to
+  show only its checks. The filter field narrows every project to its
+  repositories: type a name or path and only the matching repositories
+  stay, without their folders.
+- **The check board.** One board per repository in the project, in columns
+  by category (style, types, tests, build, security, history, runtime),
+  each card with its name, command, what it does and the file it comes
+  from. A summary line says how many checks there are, how many run before
+  every push and again in CI, and how many only run by hand. Select one
+  repository and only its board is shown; All repositories goes back.
 
 The app polls every two seconds and rebuilds a board only when one of the
 files it was read from changes.

@@ -25,25 +25,30 @@ pub fn counts(project: &Project) -> ProjectCounts {
 }
 
 /// The git repositories inside `folders`: each folder that is itself a
-/// repository, plus the direct child directories that are, sorted and
-/// without repeats.
+/// repository, then the direct child directories that are, in folder order
+/// and without repeats.
 pub fn repositories(folders: &[PathBuf]) -> Vec<PathBuf> {
-    let mut repos = BTreeSet::new();
+    let mut repos = Vec::new();
+    let mut seen = BTreeSet::new();
     for folder in folders {
-        if is_git(folder) {
-            repos.insert(folder.clone());
+        let mut children = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(folder) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() && is_git(&path) {
+                    children.push(path);
+                }
+            }
         }
-        let Ok(entries) = std::fs::read_dir(folder) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() && is_git(&path) {
-                repos.insert(path);
+        children.sort();
+        let own = is_git(folder).then(|| folder.clone());
+        for path in own.into_iter().chain(children) {
+            if seen.insert(path.clone()) {
+                repos.push(path);
             }
         }
     }
-    repos.into_iter().collect()
+    repos
 }
 
 /// Whether `path` holds a `.git` directory or file.
@@ -111,6 +116,30 @@ mod tests {
                 "brenock.shared",
                 "brenock.tenant",
                 "brenock.vendor",
+                "c4docs"
+            ]
+        );
+    }
+
+    #[test]
+    fn repositories_keep_the_project_folder_order() {
+        let home = FixtureHome::new();
+        let folders = vec![
+            home.path("~/code/brenock/brenock.vendor"),
+            home.path("~/code/brenock"),
+        ];
+        let names: Vec<String> = repositories(&folders)
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "brenock.vendor",
+                "brenock.admin",
+                "brenock.one.prototypes",
+                "brenock.shared",
+                "brenock.tenant",
                 "c4docs"
             ]
         );

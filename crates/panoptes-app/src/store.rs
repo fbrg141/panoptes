@@ -40,6 +40,9 @@ pub struct State {
     pub children: BTreeMap<PathBuf, Vec<TreeNode>>,
     /// The project waiting for the user to confirm its removal.
     pub confirm_remove: Option<ProjectId>,
+    /// The repository whose checks the project page shows, if one is
+    /// selected.
+    pub selected_repo: Option<PathBuf>,
     pub toast: Option<Toast>,
     toasts: u64,
 }
@@ -52,6 +55,7 @@ impl Default for State {
             expanded: BTreeSet::new(),
             children: BTreeMap::new(),
             confirm_remove: None,
+            selected_repo: None,
             toast: None,
             toasts: 0,
         }
@@ -74,7 +78,14 @@ impl State {
             Action::CreateProject { name, folders } => {
                 return Some(Command::CreateProject { name, folders });
             }
-            Action::SelectProject(id) => self.screen = Screen::Project(id),
+            Action::SelectProject(id) => {
+                self.screen = Screen::Project(id);
+                self.selected_repo = None;
+            }
+            Action::SelectRepository { project, repo } => {
+                self.screen = Screen::Project(project);
+                self.selected_repo = Some(repo);
+            }
             Action::ToggleTree(folder) => {
                 if !self.expanded.remove(&folder) {
                     if !self.children.contains_key(&folder) {
@@ -100,11 +111,13 @@ impl State {
             && !self.snapshot.projects.iter().any(|p| &p.id == id)
         {
             self.screen = self.home();
+            self.selected_repo = None;
         }
         let text = match update.outcome? {
             Outcome::Created(Ok(project)) => {
                 let text = format!("Created {}", project.name);
                 self.screen = Screen::Project(project.id);
+                self.selected_repo = None;
                 text
             }
             Outcome::Created(Err(error)) => format!("Could not create the project: {error}"),
@@ -239,6 +252,27 @@ mod tests {
         assert_eq!(state.screen, Screen::Project(ProjectId("a".into())));
         state.apply(Action::SelectProject(ProjectId("b".into())), &no_children);
         assert_eq!(state.screen, Screen::Project(ProjectId("b".into())));
+    }
+
+    #[test]
+    fn selecting_a_repository_shows_its_project_and_checks() {
+        let mut state = State::default();
+        let a = ProjectId("a".into());
+        let b = ProjectId("b".into());
+        let repo = PathBuf::from("/b/child");
+        state.snapshot.projects = vec![project("a", "A"), project("b", "B")];
+        state.apply(Action::SelectProject(a.clone()), &no_children);
+        state.apply(
+            Action::SelectRepository {
+                project: b.clone(),
+                repo: repo.clone(),
+            },
+            &no_children,
+        );
+        assert_eq!(state.screen, Screen::Project(b));
+        assert_eq!(state.selected_repo, Some(repo));
+        state.apply(Action::SelectProject(a), &no_children);
+        assert_eq!(state.selected_repo, None);
     }
 
     #[test]
