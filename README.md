@@ -25,7 +25,9 @@ It does not read agent sessions for now
   opens the system folder picker. Every folder you pick is listed and
   checked; name the project and ⌘↵ creates it.
 - **The sidebar.** Your projects with their folder counts, and under each
-  its folder tree (repositories carry a `git` badge).
+  its folder tree (repositories carry a `git` badge). The filter field
+  narrows every project to its repositories: type a name or path and only
+  the matching repositories stay, without their folders.
 - **The check board.** One board per repository in the project: the checks
   found there, in columns by category (style, types, tests, build, security,
   history, runtime), each card with its name, command, what it does and the

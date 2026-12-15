@@ -5,16 +5,22 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use panoptes_core::model::TreeNode;
 
-use crate::ds::{Button, Type as _};
+use crate::ds::{self, Button, Type as _};
 use crate::state::{Action, Dispatch, SidebarModel, SidebarProject, TreeRow};
 use crate::theme::{Palette, PaletteExt as _};
 use crate::zoom::px;
 
 /// What the sidebar says before the first project.
 pub const EMPTY: &str = "No projects yet. Add one with +.";
+/// What the filter says when no repository matches.
+pub const NO_MATCHES: &str = "No repositories match.";
+/// The repository filter's placeholder.
+pub const FILTER_PLACEHOLDER: &str = "Filter repositories";
 
 /// `n` and `word`, with an `s` unless `n` is one: "1 folder", "3 folders".
 pub fn plural(n: u32, word: &str) -> String {
@@ -39,6 +45,17 @@ pub fn twisty(row: &TreeRow) -> &'static str {
     }
 }
 
+/// Whether a repository row matches `query`, ignoring case. An empty
+/// query matches every repository.
+pub fn matches_repository(repo: &TreeNode, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    repo.name.to_lowercase().contains(&query)
+        || repo.path.to_string_lossy().to_lowercase().contains(&query)
+}
+
 /// The sidebar view. Make it with [`Sidebar::new`] and hand it each new
 /// model with [`Sidebar::set_model`]. Every tree row is focusable and keeps
 /// its focus handle, by path, across models, so the row a user toggled keeps
@@ -47,15 +64,28 @@ pub struct Sidebar {
     dispatch: Dispatch,
     model: SidebarModel,
     focus: HashMap<PathBuf, FocusHandle>,
+    filter: Entity<InputState>,
+    query: String,
+    _filter_subscription: Subscription,
 }
 
 impl Sidebar {
     /// An empty sidebar that sends what the user does through `dispatch`.
-    pub fn new(dispatch: Dispatch, _cx: &mut Context<Self>) -> Self {
+    pub fn new(dispatch: Dispatch, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(FILTER_PLACEHOLDER));
+        let subscription = cx.subscribe(&filter, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query = this.filter.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
         Self {
             dispatch,
             model: SidebarModel::default(),
             focus: HashMap::new(),
+            filter,
+            query: String::new(),
+            _filter_subscription: subscription,
         }
     }
 
@@ -139,6 +169,41 @@ impl Sidebar {
             )
             .child(small(plural(project.folder_count, "folder"), p))
             .on_click(move |_, window, cx| dispatch(Action::SelectProject(id.clone()), window, cx))
+    }
+
+    /// The filter field above the trees.
+    fn filter_field(&self, p: &Palette) -> Div {
+        div()
+            .debug_selector(|| "sidebar-filter".into())
+            .px(px(14.))
+            .pb(px(6.))
+            .child(
+                ds::input_frame(ds::FieldState::default(), p)
+                    .h(px(ds::CONTROL))
+                    .child(Input::new(&self.filter).appearance(false).t_body()),
+            )
+    }
+
+    /// One repository in the filtered list, without a twisty: the filter
+    /// shows matches, not the tree.
+    fn repository_row(node: &TreeNode, p: &Palette) -> Stateful<Div> {
+        let selector = format!("sidebar-repo-{}", node.path.display());
+        let (raised, ink) = (p.surface_raised, p.ink);
+        div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(tree_indent(0)))
+            .pr(px(14.))
+            .py(px(3.))
+            .t_small()
+            .text_color(p.ink_muted)
+            .hover(move |s| s.bg(raised).text_color(ink))
+            .child(div().w(px(10.)).flex_none())
+            .child(div().flex_1().truncate().child(node.name.clone()))
+            .when(node.is_git, |el| el.child(git_badge(p)))
     }
 
     fn tree_row(&self, row: &TreeRow, p: &Palette) -> Stateful<Div> {
@@ -228,15 +293,50 @@ impl Render for Sidebar {
                     .text_color(p.ink_faint)
                     .child(EMPTY),
             );
+        } else {
+            list = list.child(self.filter_field(&p));
         }
-        for project in &self.model.projects {
-            let tree = div()
-                .pt(px(2.))
-                .pb(px(4.))
-                .flex()
-                .flex_col()
-                .children(project.tree.iter().map(|row| self.tree_row(row, &p)));
-            list = list.child(self.project(project, &p)).child(tree);
+        let query = self.query.trim();
+        if query.is_empty() {
+            for project in &self.model.projects {
+                let tree = div()
+                    .pt(px(2.))
+                    .pb(px(4.))
+                    .flex()
+                    .flex_col()
+                    .children(project.tree.iter().map(|row| self.tree_row(row, &p)));
+                list = list.child(self.project(project, &p)).child(tree);
+            }
+        } else {
+            let mut any = false;
+            for project in &self.model.projects {
+                let matches: Vec<_> = project
+                    .repositories
+                    .iter()
+                    .filter(|repo| matches_repository(repo, query))
+                    .collect();
+                if matches.is_empty() {
+                    continue;
+                }
+                any = true;
+                let rows = div().pt(px(2.)).pb(px(4.)).flex().flex_col().children(
+                    matches
+                        .into_iter()
+                        .map(|repo| Self::repository_row(repo, &p)),
+                );
+                list = list.child(self.project(project, &p)).child(rows);
+            }
+            if !any {
+                list = list.child(
+                    div()
+                        .debug_selector(|| "sidebar-no-matches".into())
+                        .px(px(14.))
+                        .py(px(6.))
+                        .t_small()
+                        .text_color(p.ink_faint)
+                        .child(NO_MATCHES),
+                );
+            }
         }
         list
     }
@@ -294,8 +394,31 @@ mod tests {
                 folder_count: project.folders.len() as u32,
                 current: true,
                 tree,
+                repositories: Vec::new(),
             }],
         }
+    }
+
+    /// A repository row in the filter, named by its path relative to the
+    /// project folder.
+    fn repository(path: &str, name: &str) -> TreeNode {
+        TreeNode {
+            path: PathBuf::from(path),
+            name: name.into(),
+            is_git: true,
+            has_children: false,
+        }
+    }
+
+    /// The prototype project with the repositories inside it.
+    fn with_repositories() -> SidebarModel {
+        let mut model = model(&[]);
+        model.projects[0].repositories = vec![
+            repository(PANOPTES, "panoptes"),
+            repository(PROTOTYPES, "brenock.one.prototypes"),
+            repository("/Users/uros/code/brenock/brenock.vendor", "brenock.vendor"),
+        ];
+        model
     }
 
     struct Fixture {
@@ -313,8 +436,8 @@ mod tests {
         let actions = Rc::new(RefCell::new(Vec::new()));
         let seen = actions.clone();
         let dispatch: Dispatch = Rc::new(move |action, _, _| seen.borrow_mut().push(action));
-        let (sidebar, cx) = app.add_window_view(|_, cx| {
-            let mut sidebar = Sidebar::new(dispatch, cx);
+        let (sidebar, cx) = app.add_window_view(|window, cx| {
+            let mut sidebar = Sidebar::new(dispatch, window, cx);
             sidebar.set_model(model, cx);
             sidebar
         });
@@ -341,10 +464,37 @@ mod tests {
             self.cx.run_until_parked();
         }
 
+        fn shown(&mut self, selector: &str) -> bool {
+            let selector: &'static str = Box::leak(selector.to_string().into_boxed_str());
+            self.cx.run_until_parked();
+            self.cx.debug_bounds(selector).is_some()
+        }
+
         fn focused(&mut self, path: &str) -> bool {
             let sidebar = self.sidebar.clone();
             self.cx
                 .update(|window, cx| sidebar.read(cx).focus[Path::new(path)].is_focused(window))
+        }
+
+        fn focus_filter(&mut self) {
+            let sidebar = self.sidebar.clone();
+            self.cx.update(|window, cx| {
+                let input = sidebar.read(cx).filter.clone();
+                let focus = input.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            });
+            self.cx.run_until_parked();
+        }
+
+        fn set_query(&mut self, query: &str) {
+            let sidebar = self.sidebar.clone();
+            self.cx.update(|_, cx| {
+                sidebar.update(cx, |sidebar, cx| {
+                    sidebar.query = query.into();
+                    cx.notify();
+                });
+            });
+            self.cx.run_until_parked();
         }
     }
 
@@ -353,6 +503,16 @@ mod tests {
         assert_eq!(plural(1, "folder"), "1 folder");
         assert_eq!(plural(0, "folder"), "0 folders");
         assert_eq!(plural(2, "folder"), "2 folders");
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_repository_matches_a_case_insensitive_name_or_path() {
+        let repo = repository("/Users/uros/code/brenock/brenock.vendor", "brenock.vendor");
+        assert!(matches_repository(&repo, ""));
+        assert!(matches_repository(&repo, "vendor"));
+        assert!(matches_repository(&repo, "BRENOCK.VENDOR"));
+        assert!(matches_repository(&repo, "code/brenock"));
+        assert!(!matches_repository(&repo, "admin"));
     }
 
     #[::core::prelude::v1::test]
@@ -372,6 +532,42 @@ mod tests {
         let mut f = window(SidebarModel::default());
         f.bounds("sidebar-empty");
         f.bounds("sidebar-new-project");
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_filter_shows_only_matching_repositories() {
+        let mut f = window(with_repositories());
+        f.bounds("sidebar-filter");
+        assert!(f.shown(&format!("sidebar-tree-{PANOPTES}")));
+        f.focus_filter();
+        f.cx.simulate_input("vendor");
+        f.cx.run_until_parked();
+        assert!(f.shown("sidebar-repo-/Users/uros/code/brenock/brenock.vendor"));
+        assert!(!f.shown(&format!("sidebar-repo-{PANOPTES}")));
+        assert!(!f.shown(&format!("sidebar-repo-{PROTOTYPES}")));
+        assert!(!f.shown(&format!("sidebar-tree-{PANOPTES}")));
+        assert!(!f.shown("sidebar-no-matches"));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_filter_with_no_match_says_so() {
+        let mut f = window(with_repositories());
+        f.focus_filter();
+        f.cx.simulate_input("nothing like this");
+        f.cx.run_until_parked();
+        assert!(f.shown("sidebar-no-matches"));
+        assert!(!f.shown("sidebar-project-p1"));
+    }
+
+    #[::core::prelude::v1::test]
+    fn clearing_the_filter_brings_the_tree_back() {
+        let mut f = window(with_repositories());
+        f.set_query("panoptes");
+        assert!(f.shown(&format!("sidebar-repo-{PANOPTES}")));
+        f.set_query("");
+        assert!(f.shown(&format!("sidebar-tree-{PANOPTES}")));
+        assert!(!f.shown(&format!("sidebar-repo-{PANOPTES}")));
+        assert!(f.shown("sidebar-filter"));
     }
 
     #[::core::prelude::v1::test]

@@ -121,8 +121,13 @@ pub fn root_node(path: &Path) -> TreeNode {
 }
 
 /// The sidebar: every project with its folder count and its folder trees.
-/// `root` gives each project folder's top node.
-pub fn sidebar_model(state: &State, root: &dyn Fn(&Path) -> TreeNode) -> SidebarModel {
+/// `root` gives each project folder's top node; `repositories` gives the
+/// git repositories inside a project for the filter.
+pub fn sidebar_model(
+    state: &State,
+    root: &dyn Fn(&Path) -> TreeNode,
+    repositories: &dyn Fn(&Project) -> Vec<PathBuf>,
+) -> SidebarModel {
     let projects = state
         .snapshot
         .projects
@@ -137,9 +142,40 @@ pub fn sidebar_model(state: &State, root: &dyn Fn(&Path) -> TreeNode) -> Sidebar
                 .iter()
                 .flat_map(|f| tree_rows(root(f), 0, &state.expanded, &state.children))
                 .collect(),
+            repositories: repository_nodes(project, &repositories(project)),
         })
         .collect();
     SidebarModel { projects }
+}
+
+/// `repos` as tree nodes named by their path relative to a project folder.
+fn repository_nodes(project: &Project, repos: &[PathBuf]) -> Vec<TreeNode> {
+    repos
+        .iter()
+        .map(|repo| {
+            let relative = project
+                .folders
+                .iter()
+                .filter_map(|folder| repo.strip_prefix(folder).ok())
+                .filter(|rel| !rel.as_os_str().is_empty())
+                .min_by_key(|rel| rel.components().count());
+            let name = relative.map_or_else(
+                || {
+                    repo.file_name().map_or_else(
+                        || repo.display().to_string(),
+                        |name| name.to_string_lossy().into_owned(),
+                    )
+                },
+                |rel| rel.display().to_string(),
+            );
+            TreeNode {
+                path: repo.clone(),
+                name,
+                is_git: true,
+                has_children: false,
+            }
+        })
+        .collect()
 }
 
 /// A project's page: its counts and one board per folder, `None` for a
@@ -196,7 +232,7 @@ impl Workspace {
         let dispatch: Dispatch = Rc::new(move |action, _, cx| {
             target.update(cx, |store, cx| store.dispatch(action, cx));
         });
-        let sidebar = cx.new(|cx| Sidebar::new(dispatch.clone(), cx));
+        let sidebar = cx.new(|cx| Sidebar::new(dispatch.clone(), window, cx));
         let observe = cx.observe_in(&store, window, |this, _, window, cx| {
             this.refresh(window, cx)
         });
@@ -236,7 +272,9 @@ impl Workspace {
         }
         let roots = &self.roots;
         let root = |path: &Path| roots.get(path).cloned().unwrap_or_else(|| root_node(path));
-        self.sidebar_model = sidebar_model(&state, &root);
+        let repositories =
+            |project: &Project| panoptes_core::counts::repositories(&project.folders);
+        self.sidebar_model = sidebar_model(&state, &root, &repositories);
         let model = self.sidebar_model.clone();
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_model(model, cx));
@@ -360,7 +398,8 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn the_sidebar_shows_each_projects_trees() {
-        let model = sidebar_model(&state(p1()), &fixture_root);
+        let no_repos = |_: &Project| Vec::new();
+        let model = sidebar_model(&state(p1()), &fixture_root, &no_repos);
         let [project] = model.projects.as_slice() else {
             panic!("one project");
         };
@@ -368,8 +407,45 @@ mod tests {
         assert_eq!(project.folder_count, 2);
         let paths: Vec<_> = project.tree.iter().map(|r| r.node.path.clone()).collect();
         assert_eq!(paths, [PathBuf::from(PANOPTES), PathBuf::from(PROTOTYPES)]);
-        let other = sidebar_model(&state(Screen::Welcome), &fixture_root);
+        let other = sidebar_model(&state(Screen::Welcome), &fixture_root, &no_repos);
         assert!(!other.projects[0].current);
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_sidebar_lists_the_repositories_inside_each_project() {
+        let home = FixtureHome::new();
+        let mut project = fixtures::project();
+        project.folders = vec![home.path("~/code/brenock")];
+        let mut state = state(p1());
+        state.snapshot.projects = vec![project];
+        let repos = |project: &Project| panoptes_core::counts::repositories(&project.folders);
+        let model = sidebar_model(&state, &fixture_root, &repos);
+        let names: Vec<&str> = model.projects[0]
+            .repositories
+            .iter()
+            .map(|node| node.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "brenock.admin",
+                "brenock.one.prototypes",
+                "brenock.shared",
+                "brenock.tenant",
+                "brenock.vendor",
+                "c4docs"
+            ]
+        );
+        assert!(
+            model.projects[0]
+                .repositories
+                .iter()
+                .all(|node| node.is_git && !node.has_children)
+        );
+        assert_eq!(
+            model.projects[0].repositories[1].path,
+            home.path("~/code/brenock/brenock.one.prototypes")
+        );
     }
 
     #[::core::prelude::v1::test]

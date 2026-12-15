@@ -24,8 +24,10 @@ pub fn counts(project: &Project) -> ProjectCounts {
     }
 }
 
-/// The git repositories among `folders` and their direct child directories.
-fn repositories(folders: &[PathBuf]) -> BTreeSet<PathBuf> {
+/// The git repositories inside `folders`: each folder that is itself a
+/// repository, plus the direct child directories that are, sorted and
+/// without repeats.
+pub fn repositories(folders: &[PathBuf]) -> Vec<PathBuf> {
     let mut repos = BTreeSet::new();
     for folder in folders {
         if is_git(folder) {
@@ -41,7 +43,7 @@ fn repositories(folders: &[PathBuf]) -> BTreeSet<PathBuf> {
             }
         }
     }
-    repos
+    repos.into_iter().collect()
 }
 
 /// Whether `path` holds a `.git` directory or file.
@@ -94,9 +96,31 @@ mod tests {
     }
 
     #[test]
+    fn repositories_are_the_folder_itself_and_its_git_children() {
+        let home = FixtureHome::new();
+        let project = project(&home, &["~/code/brenock"]);
+        let names: Vec<String> = repositories(&project.folders)
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "brenock.admin",
+                "brenock.one.prototypes",
+                "brenock.shared",
+                "brenock.tenant",
+                "brenock.vendor",
+                "c4docs"
+            ]
+        );
+    }
+
+    #[test]
     fn a_missing_folder_has_no_repositories() {
         let home = FixtureHome::new();
         let gone = project(&home, &["~/nowhere"]);
         assert_eq!(counts(&gone).repos, 0);
+        assert!(repositories(&gone.folders).is_empty());
     }
 }

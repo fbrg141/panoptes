@@ -62,6 +62,10 @@ pub struct SidebarProject {
     /// The project's folder trees, flattened in display order: each project
     /// folder at depth 0, then the children of every expanded row.
     pub tree: Vec<TreeRow>,
+    /// The git repositories inside the project's folders, for the
+    /// sidebar's repository filter. `name` is the path relative to the
+    /// project folder, or the folder's own name when it is the repository.
+    pub repositories: Vec<TreeNode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
