@@ -65,6 +65,9 @@ pub const PAGE_WIDTH: f32 = 1240.;
 /// would otherwise push the compact list thousands of pixels down.
 pub const GRAPH_MAX_HEIGHT: f32 = 520.;
 
+/// The box an edge's count is centred in: wide enough for a four-digit count.
+const EDGE_LABEL_BOX: f32 = 40.;
+
 /// A matrix cell's width, and the width of its row's name and count columns.
 const CELL_WIDTH: f32 = 86.;
 const ROW_NAME_WIDTH: f32 = 220.;
@@ -248,6 +251,8 @@ struct NodeView {
     area: NodeArea,
     label: String,
     caption: String,
+    /// What hovering says in full, when the box cuts the label short.
+    tooltip: String,
     selected: bool,
     dimmed: bool,
 }
@@ -321,23 +326,33 @@ fn edge_middle(edge: &EdgeLine) -> GraphPoint {
     }
 }
 
-/// One edge's count, as a small label on the edge's middle. `index` keeps
-/// two edges carrying the same count apart, so their element ids differ.
+/// One edge's count, as a small label centred on the edge's middle. `index`
+/// keeps two edges carrying the same count apart, so their element ids differ.
 fn edge_label(index: usize, at: GraphPoint, label: String, p: &Palette) -> Stateful<Div> {
     let selector = format!("edge-count:{index}:{label}");
     let id = SharedString::from(selector.clone());
+    // A box of fixed size centred on the point holds the label, so a count
+    // of any width sits on the line rather than starting at it.
     div()
         .id(id)
         .debug_selector(move || selector)
         .absolute()
-        .left(px(at.x - 8.))
-        .top(px(at.y - 8.))
-        .px(px(4.))
-        .rounded(px(RADIUS_XS))
-        .bg(p.bg)
-        .t_caption()
-        .text_color(p.ink_muted)
-        .child(label)
+        .left(px(at.x - EDGE_LABEL_BOX / 2.))
+        .top(px(at.y - EDGE_LABEL_BOX / 2.))
+        .w(px(EDGE_LABEL_BOX))
+        .h(px(EDGE_LABEL_BOX))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .px(px(4.))
+                .rounded(px(RADIUS_XS))
+                .bg(p.bg)
+                .t_caption()
+                .text_color(p.ink_muted)
+                .child(label),
+        )
 }
 
 /// The project page's stateful view. Make it once with
@@ -763,15 +778,13 @@ impl ProjectPageView {
                         .iter()
                         .any(|check| check.sources.iter().any(|source| &source.file == file))
                 }),
-            Selection::Trigger(trigger) => page
-                .boards
-                .iter()
-                .filter_map(|folder| folder.board.as_ref().map(|board| (folder, board)))
-                .any(|(folder, board)| {
-                    visible_checks(&folder.folder, board, filters)
-                        .iter()
-                        .any(|check| check.triggers.contains(trigger))
-                }),
+            // A trigger node belongs to the one repository's graph, so the
+            // detail and this check both read that repository's board.
+            Selection::Trigger(trigger) => trigger_board(page).is_some_and(|(repo, board)| {
+                visible_checks(repo, board, filters)
+                    .iter()
+                    .any(|check| check.triggers.contains(trigger))
+            }),
             Selection::Repository(repo) => table.rows.iter().any(|row| &row.repo == repo),
             Selection::Category(category) => {
                 // A category with no kept checks is a legitimate selection:
@@ -818,11 +831,10 @@ impl ProjectPageView {
                 Some(source_detail(file, &visible_checks(repo, board, filters)))
             }
             Selection::Trigger(trigger) => {
-                let folder = page.boards.first()?;
-                let board = folder.board.as_ref()?;
+                let (repo, board) = trigger_board(page)?;
                 Some(trigger_detail(
                     *trigger,
-                    &visible_checks(&folder.folder, board, filters),
+                    &visible_checks(repo, board, filters),
                 ))
             }
             Selection::Repository(repo) => {
@@ -1249,7 +1261,10 @@ impl ProjectPageView {
         for node in &graph.nodes {
             let selector = overview_selector(&node.id);
             let (selected, activate): (bool, Activate) = match &node.id {
-                OverviewNodeId::Repository(repo) => (false, self.open_repository(page, repo)),
+                OverviewNodeId::Repository(repo) => (
+                    self.selection == Selection::Repository(repo.clone()),
+                    self.open_repository(page, repo),
+                ),
                 OverviewNodeId::Category(category) => (
                     self.category == Some(*category),
                     self.category_click(*category, cx),
@@ -1261,6 +1276,7 @@ impl ProjectPageView {
                     area: node.area,
                     label: node.label.clone(),
                     caption: node.caption.clone(),
+                    tooltip: node.label.clone(),
                     selected,
                     dimmed: false,
                 },
@@ -1639,6 +1655,7 @@ impl ProjectPageView {
                     area: node.area,
                     label: node.label.clone(),
                     caption: node.caption.clone(),
+                    tooltip: node.tooltip.clone(),
                     selected: selected_node,
                     dimmed: selected.is_some() && !touched(&node.id),
                 },
@@ -1977,6 +1994,13 @@ impl Render for ProjectPageView {
 }
 
 /// A graph node's debug selector.
+/// The board a trigger selection reads: the one repository the page shows,
+/// the only page that draws trigger nodes.
+fn trigger_board(page: &ProjectPage) -> Option<(&Path, &CheckBoard)> {
+    let folder = page.boards.first()?;
+    Some((folder.folder.as_path(), folder.board.as_ref()?))
+}
+
 fn overview_selector(id: &OverviewNodeId) -> String {
     match id {
         OverviewNodeId::Repository(repo) => repository_node_selector(repo),
@@ -2031,6 +2055,7 @@ fn graph_node(
         area,
         label,
         caption,
+        tooltip,
         selected,
         dimmed,
     } = node;
@@ -2080,10 +2105,10 @@ fn graph_node(
         });
     // A node cuts its label off when the box is too narrow, so the whole
     // label stays reachable on hover.
-    let node = interactive(el, handle, full_label.clone(), activate, move |s| {
+    let node = interactive(el, handle, full_label, activate, move |s| {
         s.border_color(focus)
     })
-    .tooltip(move |window, cx| Tooltip::new(full_label.clone()).build(window, cx));
+    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
     if caption.is_empty() {
         node
     } else {
@@ -2872,6 +2897,22 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
+    fn an_edge_count_is_centred_on_its_edge() {
+        let (_, mut cx) = render(Some(every_repository()));
+        let frame = cx.debug_bounds("graph-overview").expect("the overview");
+        let graph = overview_graph(&matrix(&every_repository().boards, &Filters::default()));
+        let edge = &graph.edges[0];
+        let label = cx
+            .debug_bounds(format!("edge-count:0:{}", edge.count).leak())
+            .expect("the first edge's count");
+        let middle = point(
+            frame.origin.x + px((edge.from.x + edge.to.x) / 2.),
+            frame.origin.y + px((edge.from.y + edge.to.y) / 2.),
+        );
+        assert_eq!(label.center(), middle);
+    }
+
+    #[::core::prelude::v1::test]
     fn the_overview_graph_links_each_repository_to_its_categories() {
         let (_, mut cx) = render(Some(every_repository()));
         for node in [
@@ -3110,9 +3151,9 @@ mod tests {
         assert_texts(
             &mut cx,
             &[
-                "scripts/check.sh",
+                "check.sh",
+                "scripts · 7 checks",
                 "AGENTS.md",
-                "7 checks",
                 "cargo fmt --all --check",
                 "scheduled",
                 "by hand",

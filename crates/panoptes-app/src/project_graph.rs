@@ -720,8 +720,10 @@ pub enum RepoNodeId {
 pub struct RepoNode {
     pub id: RepoNodeId,
     pub label: String,
-    /// A second line: a source's checks, or a check's command.
+    /// A second line: a source's folder and checks, or a check's command.
     pub caption: String,
+    /// What hovering the node says in full: a source's whole path.
+    pub tooltip: String,
     pub area: NodeArea,
 }
 
@@ -783,12 +785,14 @@ pub fn check_graph(repo: &Path, board: &CheckBoard, filters: &Filters) -> RepoGr
         .copied()
         .filter(|trigger| checks.iter().any(|check| check.triggers.contains(trigger)))
         .collect();
+    let files = source_order(files);
     let mut nodes = Vec::new();
     for (row, (file, indexes)) in files.iter().enumerate() {
         nodes.push(RepoNode {
             id: RepoNodeId::Source(file.clone()),
-            label: file.display().to_string(),
-            caption: plural(count(indexes.len()), "check"),
+            label: base_name(file),
+            caption: source_caption(file, count(indexes.len())),
+            tooltip: file.display().to_string(),
             area: lane_area(0, row),
         });
     }
@@ -797,6 +801,7 @@ pub fn check_graph(repo: &Path, board: &CheckBoard, filters: &Filters) -> RepoGr
             id: RepoNodeId::Check(check_key(repo, check)),
             label: check.name.clone(),
             caption: check.command.clone(),
+            tooltip: check.name.clone(),
             area: lane_area(1, index),
         });
     }
@@ -805,6 +810,7 @@ pub fn check_graph(repo: &Path, board: &CheckBoard, filters: &Filters) -> RepoGr
             id: RepoNodeId::Trigger(*trigger),
             label: trigger_label(*trigger).to_string(),
             caption: String::new(),
+            tooltip: trigger_label(*trigger).to_string(),
             area: lane_area(2, index),
         });
     }
@@ -841,6 +847,36 @@ pub fn check_graph(repo: &Path, board: &CheckBoard, filters: &Filters) -> RepoGr
         edges,
         width,
         height,
+    }
+}
+
+/// The source files in the order that crosses the fewest edges: each file
+/// sits by the mean row of the checks found in it, so a file's edges run
+/// mostly level into the check lane. Ties keep the path order, so the same
+/// board always lays out the same way.
+fn source_order(files: BTreeMap<PathBuf, Vec<usize>>) -> Vec<(PathBuf, Vec<usize>)> {
+    let mut ordered: Vec<(PathBuf, Vec<usize>)> = files.into_iter().collect();
+    // The path order is already there; a stable sort keeps it for ties.
+    ordered.sort_by(|(_, a), (_, b)| mean_row(a).total_cmp(&mean_row(b)));
+    ordered
+}
+
+/// The mean of `rows`, or zero for none.
+fn mean_row(rows: &[usize]) -> f32 {
+    if rows.is_empty() {
+        return 0.;
+    }
+    rows.iter().sum::<usize>() as f32 / rows.len() as f32
+}
+
+/// A source node's second line: the folder the file is in, then how many
+/// checks were found in it. The node's label is the file's own name, so a
+/// narrow box cuts the folder rather than the name.
+pub fn source_caption(file: &Path, checks: u32) -> String {
+    let checks = plural(checks, "check");
+    match file.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => format!("{} · {checks}", dir.display()),
+        None => checks,
     }
 }
 
@@ -1085,6 +1121,28 @@ mod tests {
             .into_iter()
             .find(|check| check.name == name)
             .expect(name)
+    }
+
+    #[::core::prelude::v1::test]
+    fn source_files_sit_by_their_checks_and_ties_keep_the_path_order() {
+        let files: BTreeMap<PathBuf, Vec<usize>> = [
+            (PathBuf::from("a.sh"), vec![8, 9]),
+            (PathBuf::from("b.sh"), vec![0, 1]),
+            (PathBuf::from("c.sh"), vec![4]),
+            (PathBuf::from("d.sh"), vec![4]),
+        ]
+        .into();
+        let order: Vec<PathBuf> = source_order(files).into_iter().map(|(f, _)| f).collect();
+        assert_eq!(order, ["b.sh", "c.sh", "d.sh", "a.sh"].map(PathBuf::from));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_source_is_labelled_by_its_name_and_captioned_by_its_folder() {
+        assert_eq!(
+            source_caption(Path::new(".github/workflows/ci.yml"), 3),
+            ".github/workflows · 3 checks"
+        );
+        assert_eq!(source_caption(Path::new("Makefile"), 1), "1 check");
     }
 
     #[::core::prelude::v1::test]
@@ -1441,9 +1499,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let mut sorted = sources.clone();
-        sorted.sort();
-        assert_eq!(sources, sorted, "one node per file, sorted by path");
+        let mut unique = sources.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), sources.len(), "one node per file");
         assert_eq!(sources.len(), 5);
         assert!(sources.contains(&"scripts/check.sh"));
         let labels: Vec<&str> = graph
@@ -1579,7 +1638,11 @@ mod tests {
             .iter()
             .find(|node| matches!(node.id, RepoNodeId::Source(_)))
             .map(|node| node.caption.as_str());
-        assert_eq!(caption, Some("1 check"), "distinct checks, not sightings");
+        assert_eq!(
+            caption,
+            Some("scripts · 1 check"),
+            "distinct checks, not sightings"
+        );
     }
 
     #[::core::prelude::v1::test]
