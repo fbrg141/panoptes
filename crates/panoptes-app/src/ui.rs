@@ -1,6 +1,6 @@
 //! The window chrome: a 34 px title bar with the app's name and a crumb,
 //! then a 260 px sidebar column beside the main area, and the toast over
-//! both. ⌘N, bound here, asks for a new project from anywhere in the window.
+//! both. ⌘N, ⌘P and Escape, bound here, work from anywhere in the board.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -11,7 +11,11 @@ use crate::theme::PaletteExt as _;
 use crate::views::toast::toast;
 use crate::zoom::px;
 
-actions!(panoptes, [NewProject]);
+actions!(panoptes, [NewProject, FocusRepositoryFilter, BoardBack]);
+
+/// The key context the board's shortcuts live in. The new-project view's own
+/// key context outranks it, so its Esc leaves that view rather than the board.
+pub const BOARD_CONTEXT: &str = "Board";
 
 /// The title bar's height.
 pub const TITLE_BAR: f32 = 34.;
@@ -20,10 +24,15 @@ pub const SIDEBAR: f32 = 260.;
 /// Room on the title bar's left for the window's traffic lights.
 pub const TRAFFIC_LIGHTS: f32 = 80.;
 
-/// Binds the window's shortcuts. They have no key context, so they fire
-/// wherever the focus is.
+/// Binds the window's shortcuts. ⌘N has no key context, so it fires wherever
+/// the focus is; Escape and ⌘P live in [`BOARD_CONTEXT`], which the workspace
+/// puts around the whole window, so the new-project view can outrank them.
 pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-n", NewProject, None)]);
+    cx.bind_keys([
+        KeyBinding::new("cmd-n", NewProject, None),
+        KeyBinding::new("escape", BoardBack, Some(BOARD_CONTEXT)),
+        KeyBinding::new("cmd-p", FocusRepositoryFilter, Some(BOARD_CONTEXT)),
+    ]);
 }
 
 /// The whole window: the title bar showing `crumb`, `sidebar` in its column,

@@ -6,6 +6,7 @@ pub mod backend;
 pub mod ds;
 #[cfg(test)]
 pub mod fixtures;
+pub mod project_graph;
 pub mod state;
 pub mod store;
 pub mod theme;

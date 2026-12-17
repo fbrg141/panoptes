@@ -1,6 +1,7 @@
 //! The app's shared components: buttons, keyboard hints, tooltips,
 //! checkboxes and inputs.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -10,6 +11,32 @@ use crate::theme::{FONT_MONO, FONT_SANS, Palette, PaletteExt as _};
 use crate::zoom::px;
 
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// The focus handle of each shared button, by its element id, so a button
+/// keeps the keyboard focus across re-renders and is a tab stop.
+#[derive(Default)]
+struct ButtonFocus(HashMap<ElementId, FocusHandle>);
+
+impl Global for ButtonFocus {}
+
+/// The focus handle the shared button with `id` tracks, if it was drawn.
+pub(crate) fn button_focus_handle(id: impl Into<ElementId>, cx: &App) -> Option<FocusHandle> {
+    cx.try_global::<ButtonFocus>()?.0.get(&id.into()).cloned()
+}
+
+/// The focus handle of the button with `id`, made once per id.
+fn button_focus(id: &ElementId, cx: &mut App) -> FocusHandle {
+    if let Some(handle) = cx.default_global::<ButtonFocus>().0.get(id) {
+        return handle.clone();
+    }
+    // Buttons are controls, so Tab reaches them; only the element that
+    // really is a control is a tab stop.
+    let handle = cx.focus_handle().tab_stop(true);
+    cx.default_global::<ButtonFocus>()
+        .0
+        .insert(id.clone(), handle.clone());
+    handle
+}
 
 // Control sizes and corner radii.
 pub const CONTROL_SM: f32 = 24.;
@@ -290,9 +317,14 @@ impl Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *cx.palette();
         let icon_only = self.label.is_none() && self.icon.is_some();
+        // The label names the button to assistive technology; an icon-only
+        // button falls back to its tooltip.
+        let accessible = self.label.clone().or_else(|| self.tooltip.clone());
+        let focus = (!self.disabled).then(|| button_focus(&self.id, cx));
+        let click = self.on_click.take();
         let (height, pad, gap, font) = match self.size {
             Size::Sm => (CONTROL_SM, 8., 4., 12.),
             Size::Md => (CONTROL_LG, 14., 8., 12.5),
@@ -331,6 +363,7 @@ impl RenderOnce for Button {
         };
         let mut el = div()
             .id(self.id)
+            .role(Role::Button)
             .flex()
             .flex_none()
             .items_center()
@@ -353,13 +386,25 @@ impl RenderOnce for Button {
         } else {
             el.px(px(pad))
         };
+        if let Some(label) = accessible {
+            el = el.aria_label(label);
+        }
         if !self.disabled {
             el = el.cursor_pointer().hover(move |s| {
                 s.bg(hover_bg)
                     .text_color(hover_ink)
                     .border_color(hover_border)
             });
-            if let Some(handler) = self.on_click {
+            if let Some(handle) = &focus {
+                // GPUI synthesizes the click on the activation key's KeyUp
+                // when a clickable element is focused, so the click handler
+                // below is the single activation path for mouse and keyboard.
+                el = el
+                    .track_focus(handle)
+                    .tab_index(0)
+                    .focus(move |s| s.border_color(p.focus));
+            }
+            if let Some(handler) = click {
                 // A button often sits over a clickable row. Its click is
                 // the button's alone, so it must not also reach the row
                 // underneath and open it.
@@ -406,6 +451,7 @@ impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
         h_flex_gap(8.)
+            .debug_selector(|| "tooltip".into())
             .px(px(8.))
             .py(px(4.))
             .rounded(px(RADIUS_SM))
@@ -495,4 +541,117 @@ pub fn input_frame(state: FieldState, p: &Palette) -> Div {
         })
         .rounded(px(RADIUS_SM))
         .text_color(p.ink_muted)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext};
+
+    use super::*;
+
+    /// A window whose one control is a shared button.
+    struct Root {
+        clicks: Rc<Cell<u32>>,
+    }
+
+    impl Render for Root {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let clicks = self.clicks.clone();
+            div().debug_selector(|| "root".into()).child(
+                div().debug_selector(|| "shared-button".into()).child(
+                    Button::new("shared-button")
+                        .label("Run")
+                        .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+                ),
+            )
+        }
+    }
+
+    fn window() -> (Entity<Root>, VisualTestContext, Rc<Cell<u32>>) {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx, None);
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let seen = clicks.clone();
+        let (view, cx) = app.add_window_view(move |_, _| Root {
+            clicks: seen.clone(),
+        });
+        let cx = cx.clone();
+        cx.run_until_parked();
+        (view, cx, clicks)
+    }
+
+    /// One physical press: GPUI turns a focused clickable element's KeyUp
+    /// into a click, so the test dispatches both halves.
+    fn press(cx: &mut VisualTestContext, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(KeyUpEvent { keystroke });
+        cx.run_until_parked();
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_shared_button_is_reached_by_tab_and_a_press_activates_it_once() {
+        let (_, mut cx, clicks) = window();
+        assert!(cx.debug_bounds("shared-button").is_some());
+        let handle = cx
+            .update(|_, cx| button_focus_handle("shared-button", cx))
+            .expect("the shared button tracks a focus handle");
+        cx.update(|window, cx| window.blur(cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        assert!(
+            cx.update(|window, _| handle.is_focused(window)),
+            "Tab reaches the shared button"
+        );
+
+        press(&mut cx, "enter");
+        assert_eq!(clicks.get(), 1, "one Enter press activates the button once");
+        press(&mut cx, "space");
+        assert_eq!(clicks.get(), 2, "one Space press activates the button once");
+        let at = cx.debug_bounds("shared-button").unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(clicks.get(), 3, "a click still activates it");
+        assert!(
+            cx.update(|window, _| handle.is_focused(window)),
+            "a click leaves the focus on the button it pressed"
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_disabled_shared_button_is_not_a_tab_stop_and_ignores_the_keyboard() {
+        struct Disabled;
+
+        impl Render for Disabled {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .debug_selector(|| "disabled-button".into())
+                    .child(Button::new("disabled-button").label("Run").disabled(true))
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx, None);
+        });
+        let (_, cx) = app.add_window_view(|_, _| Disabled);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("disabled-button").is_some());
+        assert!(
+            cx.update(|_, cx| button_focus_handle("disabled-button", cx))
+                .is_none(),
+            "a disabled button never takes the focus"
+        );
+    }
 }

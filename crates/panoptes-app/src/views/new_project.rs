@@ -420,6 +420,19 @@ mod tests {
             self.cx.simulate_path_prompt_response(move |_| Some(paths));
             self.cx.run_until_parked();
         }
+
+        /// One physical press: GPUI turns a focused button's KeyUp into a
+        /// click, so the test dispatches both halves.
+        fn press(&mut self, key: &'static str) {
+            let keystroke = Keystroke::parse(key).unwrap();
+            self.cx.simulate_event(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            self.cx.simulate_event(KeyUpEvent { keystroke });
+            self.cx.run_until_parked();
+        }
     }
 
     #[::core::prelude::v1::test]
@@ -497,6 +510,27 @@ mod tests {
                 name: "watchroom".into(),
                 folders: vec![PathBuf::from(PANOPTES)],
             }]
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn one_press_on_create_creates_one_project() {
+        let mut f = window();
+        f.click("add-folders");
+        f.pick(&[PANOPTES]);
+        let handle =
+            f.cx.update(|_, cx| ds::button_focus_handle("create-project", cx))
+                .expect("the Create project button");
+        f.cx.update(|window, cx| window.focus(&handle, cx));
+        f.cx.run_until_parked();
+        f.press("enter");
+        assert_eq!(
+            *f.actions.borrow(),
+            vec![Action::CreateProject {
+                name: "panoptes".into(),
+                folders: vec![PathBuf::from(PANOPTES)],
+            }],
+            "one press creates once"
         );
     }
 

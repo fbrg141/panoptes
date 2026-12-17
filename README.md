@@ -21,23 +21,42 @@ It does not read agent sessions for now
 
 ## What you see
 
-- **A project is a set of folders.** In New project (⌘N), Add folders (⌘O)
-  opens the system folder picker. Every folder you pick is listed and
-  checked; name the project and ⌘↵ creates it.
-- **The sidebar.** Your projects with their folder counts, and under each
-  its folder tree (repositories carry a `git` badge). Click a repository to
-  show only its checks. The filter field narrows every project to its
-  repositories: type a name or path and only the matching repositories
-  stay, without their folders.
-- **The check board.** One board per repository in the project, in columns
-  by category (style, types, tests, build, security, history, runtime),
-  each card with its name, command, what it does and the file it comes
-  from. A summary line says how many checks there are, how many run before
-  every push and again in CI, and how many only run by hand. Select one
-  repository and only its board is shown; All repositories goes back.
+- **New project (⌘N).** Add folders (⌘O) opens the system folder picker;
+  every folder you pick is listed and checked. Name the project and ⌘↵
+  creates it.
+- **The sidebar.** Your projects, each with its folder count, an always
+  visible **All repositories** row, the flat list of the repositories inside
+  it (they carry a `git` badge) and a **Folders** disclosure holding the
+  folder tree. Click a repository to show only its checks. The filter field
+  (⌘P) narrows every project to the repositories that match.
+- **The project page.** The project's name and how many folders and git
+  repositories it holds, a search over repositories, checks and sources, a
+  **Graph**/**Table** toggle, and a chip per trigger with the number of
+  checks carrying it. The search, the chips and a category narrow every view
+  at once and say how many of the project's checks are left; Clear filters
+  goes back to all of them.
+- **Every repository.** In Graph, each repository linked to the categories
+  it has checks in, one edge and count per category, and the same rows as a
+  compact list under it. In Table, the same as a matrix: a row per
+  repository, a column per category (style, types, tests, build, security,
+  history, runtime), a count in each cell, `–` where a repository has no
+  check in that category and `?` where it has not been scanned.
+- **One repository.** In Graph, three lanes: the source files the checks
+  were found in, the checks, and the triggers each check carries. In Table,
+  the same checks in columns by category. The header says how many checks
+  the repository has, how many run before every push and again in CI and how
+  many only by hand, and the `N files` disclosure lists every file that was
+  scanned. Selecting a node, a cell or a card opens its detail: a check's
+  command, what it does, every source with its note; a source's or a
+  trigger's checks; a repository's counts.
+- **Keyboard.** Every node, card and control is a tab stop, and Enter or
+  Space does what a click does. Escape undoes one step at a time: the remove
+  confirmation, the sidebar's filter, the page's search, the detail panel,
+  the filters, an open file list, then the selected repository.
 
-The app polls every two seconds and rebuilds a board only when one of the
-files it was read from changes.
+The graphs and counts describe what each repository has set up, never what
+passed: none of it is a run or a result. The app polls every two seconds and
+rebuilds a board only when one of the files it was read from changes.
 
 ## Install
 
@@ -113,7 +132,7 @@ hook checks the format and subject length; `.gitmessage.txt` explains the conven
 | Path | What it is |
 |---|---|
 | `crates/panoptes-core` | Everything without a UI: the model, project counts, folder trees, the project store and `checks/` (the read-only check scanners and board) |
-| `crates/panoptes-app` | The GPUI app: state and the polling loop, colours and fonts (`theme.rs`), shared components (`ds.rs`) and `views/` |
+| `crates/panoptes-app` | The GPUI app: state and the polling loop, colours and fonts (`theme.rs`), shared components (`ds.rs`), the page's filters, matrix and graphs (`project_graph.rs`) and `views/` |
 | `crates/panoptes-fixtures` | The shared test fixtures (a dev-dependency only) |
 | `fixtures/` | The fake home's layout, fixture repositories and the expected scanner output and board |
 

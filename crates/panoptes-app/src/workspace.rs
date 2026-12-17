@@ -21,8 +21,8 @@ use crate::state::{
 };
 use crate::store::{AppStore, State, TreeLister};
 use crate::ui;
-use crate::views::board::project_page;
 use crate::views::new_project::NewProjectView;
+use crate::views::project::ProjectPageView;
 use crate::views::sidebar::Sidebar;
 use crate::views::welcome::welcome;
 
@@ -86,6 +86,72 @@ pub fn first_selection(state: &State) -> Option<Action> {
     (state.screen == Screen::Welcome).then(|| Action::SelectProject(first.id.clone()))
 }
 
+/// What Escape undoes, one step at a time, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EscapeStep {
+    /// The remove confirmation goes away first.
+    CancelRemove,
+    /// The sidebar's filter stops narrowing the repositories.
+    ClearSidebarQuery,
+    /// The project page's own search stops narrowing the checks.
+    ClearPageQuery,
+    /// The project page's detail panel closes.
+    ClearSelection,
+    /// The search, the trigger chips and the category go back to every check.
+    ClearFilters,
+    /// A board's list of scanned files closes.
+    CloseDisclosures,
+    /// The project page goes back to every repository.
+    ShowAllRepositories,
+    /// Nothing is open or narrowed: Escape does nothing.
+    Nothing,
+}
+
+/// What is open or narrowed when Escape is pressed. `sidebar_query` is the
+/// sidebar's navigation narrowing; the rest is the project page's state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EscapeContext {
+    pub confirm_remove: bool,
+    pub sidebar_query: bool,
+    /// The page's search field has the focus and text in it.
+    pub page_query: bool,
+    pub selection: bool,
+    pub filters: bool,
+    pub disclosures: bool,
+    pub selected_repository: bool,
+}
+
+/// The one thing Escape does: the first step of [`EscapeStep`] that applies,
+/// so a press never undoes two things at once.
+pub fn escape_step(context: EscapeContext) -> EscapeStep {
+    let EscapeContext {
+        confirm_remove,
+        sidebar_query,
+        page_query,
+        selection,
+        filters,
+        disclosures,
+        selected_repository,
+    } = context;
+    if confirm_remove {
+        EscapeStep::CancelRemove
+    } else if sidebar_query {
+        EscapeStep::ClearSidebarQuery
+    } else if page_query {
+        EscapeStep::ClearPageQuery
+    } else if selection {
+        EscapeStep::ClearSelection
+    } else if filters {
+        EscapeStep::ClearFilters
+    } else if disclosures {
+        EscapeStep::CloseDisclosures
+    } else if selected_repository {
+        EscapeStep::ShowAllRepositories
+    } else {
+        EscapeStep::Nothing
+    }
+}
+
 /// `root` and, under every expanded folder, its listed children, in
 /// display order starting at `depth`.
 pub fn tree_rows(
@@ -121,10 +187,12 @@ pub fn root_node(path: &Path) -> TreeNode {
 }
 
 /// The sidebar: every project with its folder count and its folder trees.
-/// `root` gives each project folder's top node; `repositories` gives the
-/// git repositories inside a project.
+/// `selected_repo` is the repository the page really shows, so a repository
+/// that is gone marks nothing. `root` gives each project folder's top node;
+/// `repositories` gives the git repositories inside a project.
 pub fn sidebar_model(
     state: &State,
+    selected_repo: Option<&Path>,
     root: &dyn Fn(&Path) -> TreeNode,
     repositories: &dyn Fn(&Project) -> Vec<PathBuf>,
 ) -> SidebarModel {
@@ -147,8 +215,19 @@ pub fn sidebar_model(
         .collect();
     SidebarModel {
         projects,
-        selected_repo: state.selected_repo.clone(),
+        selected_repo: selected_repo.map(Path::to_path_buf),
     }
+}
+
+/// The selected repository, if the project on show still has it. The
+/// sidebar, the page and Escape all use this one answer, so a repository
+/// that disappears from the folders leaves nothing selected anywhere.
+pub fn effective_selected(state: &State, repositories: &[PathBuf]) -> Option<PathBuf> {
+    state
+        .selected_repo
+        .as_ref()
+        .filter(|repo| repositories.iter().any(|candidate| candidate == *repo))
+        .cloned()
 }
 
 /// `repos` as tree nodes named by their path relative to a project folder.
@@ -218,12 +297,16 @@ fn count(n: usize) -> u32 {
 pub struct Workspace {
     store: Entity<AppStore>,
     sidebar: Entity<Sidebar>,
+    project: Entity<ProjectPageView>,
     new_project: Option<Entity<NewProjectView>>,
     focus: FocusHandle,
     dispatch: Dispatch,
     /// Each project folder's top tree node, read once.
     roots: HashMap<PathBuf, TreeNode>,
     sidebar_model: SidebarModel,
+    /// The repository the page really shows: the selected one, while the
+    /// shown project still has it.
+    selected_repo: Option<PathBuf>,
     page: Option<ProjectPage>,
     /// Whether a snapshot with projects has arrived yet.
     picked: bool,
@@ -244,6 +327,7 @@ impl Workspace {
             target.update(cx, |store, cx| store.dispatch(action, cx));
         });
         let sidebar = cx.new(|cx| Sidebar::new(dispatch.clone(), window, cx));
+        let project = cx.new(|cx| ProjectPageView::new(dispatch.clone(), window, cx));
         let observe = cx.observe_in(&store, window, |this, _, window, cx| {
             this.refresh(window, cx)
         });
@@ -252,11 +336,13 @@ impl Workspace {
         let mut this = Self {
             store,
             sidebar,
+            project,
             new_project: None,
             focus,
             dispatch,
             roots: HashMap::new(),
             sidebar_model: SidebarModel::default(),
+            selected_repo: None,
             page: None,
             picked: false,
             _observe: observe,
@@ -285,29 +371,31 @@ impl Workspace {
         let root = |path: &Path| roots.get(path).cloned().unwrap_or_else(|| root_node(path));
         let repositories =
             |project: &Project| panoptes_core::counts::repositories(&project.folders);
-        self.sidebar_model = sidebar_model(&state, &root, &repositories);
+        let project = match &state.screen {
+            Screen::Project(id) => state.snapshot.projects.iter().find(|p| &p.id == id),
+            _ => None,
+        };
+        // One answer for the sidebar, the page and Escape: a repository the
+        // project no longer has is not selected anywhere.
+        let selected_repo =
+            project.and_then(|project| effective_selected(&state, &repositories(project)));
+        self.selected_repo = selected_repo.clone();
+        self.sidebar_model = sidebar_model(&state, selected_repo.as_deref(), &root, &repositories);
         let model = self.sidebar_model.clone();
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.set_model(model, cx));
-        self.page = match &state.screen {
-            Screen::Project(id) => state
-                .snapshot
-                .projects
-                .iter()
-                .find(|p| &p.id == id)
-                .map(|p| {
-                    let repos = repositories(p);
-                    let selected = state
-                        .selected_repo
-                        .as_deref()
-                        .filter(|repo| repos.iter().any(|candidate| candidate == repo));
-                    ProjectPage {
-                        confirm_remove: state.confirm_remove.as_ref() == Some(&p.id),
-                        ..page_model(p, &state.snapshot, selected, &repos)
-                    }
-                }),
-            _ => None,
-        };
+        self.page = project.map(|project| ProjectPage {
+            confirm_remove: state.confirm_remove.as_ref() == Some(&project.id),
+            ..page_model(
+                project,
+                &state.snapshot,
+                selected_repo.as_deref(),
+                &repositories(project),
+            )
+        });
+        let page = self.page.clone();
+        self.project
+            .update(cx, |view, cx| view.set_page(page, window, cx));
         if state.screen == Screen::NewProject {
             if self.new_project.is_none() {
                 let dispatch = self.dispatch.clone();
@@ -318,6 +406,68 @@ impl Workspace {
             window.focus(&self.focus, cx);
         }
         cx.notify();
+    }
+
+    /// Escape: undoes the topmost thing [`escape_step`] puts first, so one
+    /// press never clears both the selection and the filters.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The new-project view has its own Escape, but the focus may be in
+        // the sidebar, outside its key context; the form still leaves.
+        if self.store.read(cx).state.screen == Screen::NewProject {
+            (self.dispatch)(Action::LeaveNewProject, window, cx);
+            return;
+        }
+        let confirm_remove = self.store.read(cx).state.confirm_remove.is_some();
+        let selected_repository = self.selected_repo.is_some();
+        let step = {
+            let sidebar = self.sidebar.read(cx);
+            let page = self.project.read(cx);
+            escape_step(EscapeContext {
+                confirm_remove,
+                sidebar_query: sidebar.is_filtering(),
+                page_query: page.search_focused(window, cx),
+                selection: page.has_selection(),
+                filters: page.has_filters(cx),
+                disclosures: page.has_disclosures(),
+                selected_repository,
+            })
+        };
+        match step {
+            EscapeStep::CancelRemove => (self.dispatch)(Action::CancelRemoveProject, window, cx),
+            EscapeStep::ClearSidebarQuery => {
+                self.sidebar
+                    .update(cx, |sidebar, cx| sidebar.clear_query(window, cx));
+            }
+            EscapeStep::ClearPageQuery => {
+                self.project
+                    .update(cx, |view, cx| view.clear_query(window, cx));
+            }
+            EscapeStep::ClearSelection => {
+                self.project
+                    .update(cx, |view, cx| view.clear_selection(window, cx));
+            }
+            EscapeStep::ClearFilters => {
+                self.project
+                    .update(cx, |view, cx| view.clear_filters(window, cx));
+            }
+            EscapeStep::CloseDisclosures => {
+                self.project
+                    .update(cx, |view, cx| view.close_disclosures(cx));
+            }
+            EscapeStep::ShowAllRepositories => {
+                if let Some(id) = self.page.as_ref().map(|page| page.id.clone()) {
+                    (self.dispatch)(Action::SelectProject(id), window, cx);
+                }
+            }
+            EscapeStep::Nothing => {}
+        }
+    }
+
+    /// ⌘P: puts the caret in the sidebar's repository filter, so typing jumps
+    /// straight to a repository.
+    fn focus_repository_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.focus_filter(window, cx));
     }
 }
 
@@ -332,7 +482,7 @@ impl Render for Workspace {
         let has_projects = !state.snapshot.projects.is_empty();
         let main = match (&self.new_project, &self.page) {
             (Some(view), _) => view.clone().into_any_element(),
-            (None, Some(page)) => project_page(page, self.dispatch.clone(), cx).into_any_element(),
+            (None, Some(_)) => self.project.clone().into_any_element(),
             (None, None) => welcome(has_projects, self.dispatch.clone(), cx).into_any_element(),
         };
         ui::shell(
@@ -344,6 +494,13 @@ impl Render for Workspace {
             cx,
         )
         .track_focus(&self.focus)
+        .key_context(ui::BOARD_CONTEXT)
+        .on_action(cx.listener(|this, _: &ui::BoardBack, window, cx| this.escape(window, cx)))
+        .on_action(
+            cx.listener(|this, _: &ui::FocusRepositoryFilter, window, cx| {
+                this.focus_repository_filter(window, cx)
+            }),
+        )
     }
 }
 
@@ -417,7 +574,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn the_sidebar_shows_each_projects_trees() {
         let no_repos = |_: &Project| Vec::new();
-        let model = sidebar_model(&state(p1()), &fixture_root, &no_repos);
+        let model = sidebar_model(&state(p1()), None, &fixture_root, &no_repos);
         let [project] = model.projects.as_slice() else {
             panic!("one project");
         };
@@ -425,7 +582,7 @@ mod tests {
         assert_eq!(project.folder_count, 2);
         let paths: Vec<_> = project.tree.iter().map(|r| r.node.path.clone()).collect();
         assert_eq!(paths, [PathBuf::from(PANOPTES), PathBuf::from(PROTOTYPES)]);
-        let other = sidebar_model(&state(Screen::Welcome), &fixture_root, &no_repos);
+        let other = sidebar_model(&state(Screen::Welcome), None, &fixture_root, &no_repos);
         assert!(!other.projects[0].current);
     }
 
@@ -437,7 +594,7 @@ mod tests {
         let mut state = state(p1());
         state.snapshot.projects = vec![project];
         let repos = |project: &Project| panoptes_core::counts::repositories(&project.folders);
-        let model = sidebar_model(&state, &fixture_root, &repos);
+        let model = sidebar_model(&state, None, &fixture_root, &repos);
         let names: Vec<&str> = model.projects[0]
             .repositories
             .iter()
@@ -673,6 +830,43 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
+    fn the_project_page_keeps_its_filter_across_polls_and_resets_on_another_project() {
+        let home = FixtureHome::new();
+        let dir = tempfile::tempdir().unwrap();
+        let panoptes = home.path("~/code/personal/panoptes");
+        let mut w = Harness::open(dir.path());
+        w.act(Action::CreateProject {
+            name: "panoptes".into(),
+            folders: vec![panoptes.clone()],
+        });
+        assert!(w.cx.debug_bounds("project-page").is_some());
+        assert!(w.cx.debug_bounds("trigger-chip-commit").is_some());
+        let chip =
+            w.cx.debug_bounds("trigger-chip-commit")
+                .expect("the trigger chip");
+        w.cx.simulate_click(chip.center(), Modifiers::none());
+        w.cx.run_until_parked();
+        assert!(w.cx.debug_bounds("project-filter-count").is_some());
+
+        w.link.poll();
+        w.settle();
+        assert!(
+            w.cx.debug_bounds("project-filter-count").is_some(),
+            "the filter outlives a poll"
+        );
+
+        w.act(Action::CreateProject {
+            name: "second".into(),
+            folders: vec![panoptes],
+        });
+        assert!(w.cx.debug_bounds("project-page").is_some());
+        assert!(
+            w.cx.debug_bounds("project-filter-count").is_none(),
+            "another project starts unfiltered"
+        );
+    }
+
+    #[::core::prelude::v1::test]
     fn a_confirmed_remove_forgets_the_project_and_shows_the_next() {
         let home = FixtureHome::new();
         let dir = tempfile::tempdir().unwrap();
@@ -710,5 +904,412 @@ mod tests {
         assert!(panoptes.exists(), "the folder is left alone");
         let saved = ProjectStore::open(dir.path().join("projects.json"));
         assert_eq!(saved.projects().len(), 1);
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_takes_one_step_at_a_time_in_precedence_order() {
+        let all = EscapeContext {
+            confirm_remove: true,
+            sidebar_query: true,
+            page_query: true,
+            selection: true,
+            filters: true,
+            disclosures: true,
+            selected_repository: true,
+        };
+        assert_eq!(escape_step(all), EscapeStep::CancelRemove);
+        let mut context = EscapeContext {
+            confirm_remove: false,
+            ..all
+        };
+        assert_eq!(escape_step(context), EscapeStep::ClearSidebarQuery);
+        context.sidebar_query = false;
+        assert_eq!(escape_step(context), EscapeStep::ClearPageQuery);
+        context.page_query = false;
+        assert_eq!(escape_step(context), EscapeStep::ClearSelection);
+        context.selection = false;
+        assert_eq!(escape_step(context), EscapeStep::ClearFilters);
+        context.filters = false;
+        assert_eq!(escape_step(context), EscapeStep::CloseDisclosures);
+        context.disclosures = false;
+        assert_eq!(escape_step(context), EscapeStep::ShowAllRepositories);
+        context.selected_repository = false;
+        assert_eq!(escape_step(context), EscapeStep::Nothing);
+        assert_eq!(escape_step(EscapeContext::default()), EscapeStep::Nothing);
+    }
+
+    /// An open harness with the fixture repository as its one project, and
+    /// the fake home the project's folder lives in.
+    fn board(dir: &Path) -> (Harness, FixtureHome) {
+        let home = FixtureHome::new();
+        let mut w = Harness::open(dir);
+        w.act(Action::CreateProject {
+            name: "panoptes".into(),
+            folders: vec![home.path("~/code/personal/panoptes")],
+        });
+        (w, home)
+    }
+
+    fn current_project(w: &mut Harness) -> ProjectId {
+        w.read(|ws, cx| ws.store.read(cx).state.snapshot.projects[0].id.clone())
+    }
+
+    fn filtering(w: &mut Harness) -> bool {
+        w.read(|ws, cx| ws.sidebar.read(cx).is_filtering())
+    }
+
+    fn type_sidebar_query(w: &mut Harness, query: &str) {
+        w.ws.update_in(&mut w.cx, |ws, window, cx| {
+            ws.sidebar
+                .update(cx, |sidebar, cx| sidebar.focus_filter(window, cx));
+        });
+        w.cx.run_until_parked();
+        w.cx.simulate_input(query);
+        w.cx.run_until_parked();
+    }
+
+    fn escape(w: &mut Harness) {
+        w.cx.simulate_keystrokes("escape");
+        w.settle();
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_clears_the_sidebar_query_before_the_page_filters() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, _) = board(dir.path());
+        type_sidebar_query(&mut w, "pan");
+        assert!(filtering(&mut w));
+        let chip = w.cx.debug_bounds("trigger-chip-commit").unwrap().center();
+        w.cx.simulate_click(chip, Modifiers::none());
+        w.cx.run_until_parked();
+        assert!(w.cx.debug_bounds("project-filter-count").is_some());
+
+        escape(&mut w);
+        assert!(!filtering(&mut w));
+        assert!(
+            w.cx.debug_bounds("project-filter-count").is_some(),
+            "the page keeps its filters until the next press"
+        );
+
+        escape(&mut w);
+        assert!(w.cx.debug_bounds("project-filter-count").is_none());
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_closes_the_detail_panel_then_the_filters() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, home) = board(dir.path());
+        let panoptes = home.path("~/code/personal/panoptes");
+        let table = w.cx.debug_bounds("mode-table").unwrap().center();
+        w.cx.simulate_click(table, Modifiers::none());
+        w.cx.run_until_parked();
+        let name =
+            w.cx.debug_bounds(format!("matrix-name:{}", panoptes.display()).leak())
+                .unwrap()
+                .center();
+        w.cx.simulate_click(name, Modifiers::none());
+        w.cx.run_until_parked();
+        assert!(w.cx.debug_bounds("project-detail").is_some());
+
+        escape(&mut w);
+        assert!(w.cx.debug_bounds("project-detail").is_none());
+        assert!(w.cx.debug_bounds("project-page").is_some());
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_closes_an_open_file_list_before_the_selected_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, home) = board(dir.path());
+        let panoptes = home.path("~/code/personal/panoptes");
+        let id = current_project(&mut w);
+        w.act(Action::SelectRepository {
+            project: id,
+            repo: panoptes.clone(),
+        });
+        let files = format!("board-files:{}", panoptes.display());
+        let at = w.cx.debug_bounds(files.leak()).unwrap().center();
+        w.cx.simulate_click(at, Modifiers::none());
+        w.cx.run_until_parked();
+        let list: &'static str = format!("board-files-list:{}", panoptes.display()).leak();
+        assert!(w.cx.debug_bounds(list).is_some());
+
+        escape(&mut w);
+        assert!(w.cx.debug_bounds(list).is_none());
+        assert_eq!(
+            w.read(|ws, _| ws.page.as_ref().unwrap().selected_repo.clone()),
+            Some(panoptes),
+            "the repository stays selected until the next press"
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_goes_from_a_selected_repository_back_to_every_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, home) = board(dir.path());
+        let panoptes = home.path("~/code/personal/panoptes");
+        let id = current_project(&mut w);
+        w.act(Action::SelectRepository {
+            project: id,
+            repo: panoptes.clone(),
+        });
+        assert_eq!(
+            w.read(|ws, _| ws.page.as_ref().unwrap().selected_repo.clone()),
+            Some(panoptes)
+        );
+        escape(&mut w);
+        assert_eq!(
+            w.read(|ws, _| ws.page.as_ref().unwrap().selected_repo.clone()),
+            None
+        );
+        assert_eq!(w.read(|ws, _| ws.sidebar_model.selected_repo.clone()), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn clicking_a_sidebar_repository_navigates_and_escape_returns_to_all_repositories() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, home) = board(dir.path());
+        let panoptes = home.path("~/code/personal/panoptes");
+        let id = current_project(&mut w);
+        let row: &'static str = format!("sidebar-repo:{}:{}", id.0, panoptes.display()).leak();
+        let at = w.cx.debug_bounds(row).expect("the repository row").center();
+        w.cx.simulate_click(at, Modifiers::none());
+        w.settle();
+        assert_eq!(
+            w.read(|ws, _| ws.page.as_ref().unwrap().selected_repo.clone()),
+            Some(panoptes.clone())
+        );
+        assert!(
+            w.ws.update_in(&mut w.cx, |ws, window, cx| {
+                ws.project.read(cx).query_focused(window, cx)
+            }),
+            "navigating moves the focus to the page's search"
+        );
+
+        escape(&mut w);
+        assert_eq!(
+            w.read(|ws, _| ws.page.as_ref().unwrap().selected_repo.clone()),
+            None,
+            "Escape goes back to every repository"
+        );
+        assert_eq!(w.read(|ws, _| ws.sidebar_model.selected_repo.clone()), None);
+        assert!(
+            w.cx.debug_bounds("project-all-repos").is_none(),
+            "the way back to every repository is gone, so every repository is shown"
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn clearing_the_search_keeps_the_escape_shortcut_working() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, _) = board(dir.path());
+        let chip = w.cx.debug_bounds("trigger-chip-commit").unwrap().center();
+        w.cx.simulate_click(chip, Modifiers::none());
+        w.cx.run_until_parked();
+        assert!(w.cx.debug_bounds("project-filter-count").is_some());
+        w.ws.update_in(&mut w.cx, |ws, window, cx| {
+            ws.project
+                .update(cx, |view, cx| view.focus_search(window, cx));
+        });
+        w.cx.run_until_parked();
+        w.cx.simulate_input("git");
+        w.cx.run_until_parked();
+        let clear = w.cx.debug_bounds("search-clear").unwrap().center();
+        w.cx.simulate_click(clear, Modifiers::none());
+        w.cx.run_until_parked();
+        assert!(
+            w.ws.update_in(&mut w.cx, |ws, window, cx| {
+                ws.project.read(cx).query_focused(window, cx)
+            }),
+            "Clear leaves the focus on the search"
+        );
+
+        escape(&mut w);
+        assert!(
+            w.cx.debug_bounds("project-filter-count").is_none(),
+            "Escape still clears the remaining trigger filter"
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_cancels_the_remove_confirmation_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, _) = board(dir.path());
+        let id = current_project(&mut w);
+        w.act(Action::AskRemoveProject(id));
+        assert!(w.read(|ws, _| ws.page.as_ref().unwrap().confirm_remove));
+        type_sidebar_query(&mut w, "pan");
+
+        escape(&mut w);
+        assert!(!w.read(|ws, _| ws.page.as_ref().unwrap().confirm_remove));
+        assert!(filtering(&mut w), "the query waits for the next press");
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_in_the_new_project_view_never_reaches_the_board() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, _) = board(dir.path());
+        type_sidebar_query(&mut w, "pan");
+        w.act(Action::OpenNewProject);
+        assert!(w.read(|ws, _| ws.new_project.is_some()));
+
+        escape(&mut w);
+        assert!(w.read(|ws, _| ws.new_project.is_none()));
+        assert_eq!(
+            w.read(|ws, cx| ws.store.read(cx).state.screen.clone()),
+            Screen::Project(current_project(&mut w))
+        );
+        assert!(
+            filtering(&mut w),
+            "the board's Escape did not also clear the sidebar"
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn only_a_repository_the_project_still_has_is_selected() {
+        let mut state = state(p1());
+        let repos = vec![PathBuf::from(PANOPTES), PathBuf::from(PROTOTYPES)];
+        state.selected_repo = Some(PathBuf::from(PROTOTYPES));
+        assert_eq!(
+            effective_selected(&state, &repos),
+            Some(PathBuf::from(PROTOTYPES))
+        );
+        state.selected_repo = Some(PathBuf::from("/gone/away"));
+        assert_eq!(effective_selected(&state, &repos), None);
+        assert_eq!(effective_selected(&state, &[]), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_selected_repository_the_project_lost_is_selected_nowhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, home) = board(dir.path());
+        let panoptes = home.path("~/code/personal/panoptes");
+        let id = current_project(&mut w);
+        w.act(Action::SelectRepository {
+            project: id,
+            repo: panoptes,
+        });
+        assert!(w.read(|ws, _| ws.page.as_ref().unwrap().selected_repo.is_some()));
+        w.ws.update_in(&mut w.cx, |ws, _, cx| {
+            ws.store.update(cx, |store, cx| {
+                store.state.selected_repo = Some(PathBuf::from("/no/longer/there"));
+                cx.notify();
+            });
+        });
+        w.settle();
+        assert_eq!(
+            w.read(|ws, _| ws.page.as_ref().unwrap().selected_repo.clone()),
+            None
+        );
+        assert_eq!(w.read(|ws, _| ws.sidebar_model.selected_repo.clone()), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_matrix_cell_opens_its_repository_with_the_category_detail() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, home) = board(dir.path());
+        let panoptes = home.path("~/code/personal/panoptes");
+        let at = w.cx.debug_bounds("mode-table").unwrap().center();
+        w.cx.simulate_click(at, Modifiers::none());
+        w.cx.run_until_parked();
+        let cell: &'static str = format!("cell:{}|tests", panoptes.display()).leak();
+        let at = w.cx.debug_bounds(cell).expect("the TESTS cell").center();
+        w.cx.simulate_click(at, Modifiers::none());
+        w.settle();
+        let (selected, page_repo) = w.read(|ws, _| {
+            let page = ws.page.as_ref().unwrap();
+            (
+                ws.sidebar_model.selected_repo.clone(),
+                page.selected_repo.clone(),
+            )
+        });
+        assert_eq!(page_repo, Some(panoptes.clone()));
+        assert_eq!(selected, Some(panoptes));
+        assert!(w.cx.debug_bounds("category-filter").is_some());
+        assert!(
+            w.cx.debug_bounds("project-detail").is_some(),
+            "the category the cell opened stays selected on the page that lands"
+        );
+        for line in ["CATEGORY", "4 of 4 checks", "1 repository"] {
+            let text: &'static str = format!("text:{line}").leak();
+            assert!(w.cx.debug_bounds(text).is_some(), "{line} is drawn");
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_in_the_page_search_clears_only_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, home) = board(dir.path());
+        let panoptes = home.path("~/code/personal/panoptes");
+        let at = w.cx.debug_bounds("mode-table").unwrap().center();
+        w.cx.simulate_click(at, Modifiers::none());
+        w.cx.run_until_parked();
+        let name: &'static str = format!("matrix-name:{}", panoptes.display()).leak();
+        let at = w.cx.debug_bounds(name).expect("the row name").center();
+        w.cx.simulate_click(at, Modifiers::none());
+        w.cx.run_until_parked();
+        assert!(w.cx.debug_bounds("project-detail").is_some());
+        let chip = w.cx.debug_bounds("trigger-chip-commit").unwrap().center();
+        w.cx.simulate_click(chip, Modifiers::none());
+        w.cx.run_until_parked();
+        assert!(w.cx.debug_bounds("project-filter-count").is_some());
+
+        w.ws.update_in(&mut w.cx, |ws, window, cx| {
+            ws.project
+                .update(cx, |view, cx| view.focus_search(window, cx));
+        });
+        w.cx.run_until_parked();
+        w.cx.simulate_input("git");
+        w.cx.run_until_parked();
+        assert!(w.cx.debug_bounds("search-clear").is_some());
+
+        escape(&mut w);
+        assert!(
+            w.cx.debug_bounds("search-clear").is_none(),
+            "the search's own text goes first"
+        );
+        assert!(
+            w.cx.debug_bounds("project-detail").is_some(),
+            "the detail panel is left alone"
+        );
+        assert!(
+            w.cx.debug_bounds("project-filter-count").is_some(),
+            "the trigger filter is left alone"
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn escape_leaves_new_project_even_with_the_focus_in_the_sidebar() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, _) = board(dir.path());
+        w.act(Action::OpenNewProject);
+        assert!(w.read(|ws, _| ws.new_project.is_some()));
+        w.cx.simulate_keystrokes("cmd-p");
+        w.cx.run_until_parked();
+        let focused = w.ws.update_in(&mut w.cx, |ws, window, cx| {
+            ws.sidebar.read(cx).filter_focused(window, cx)
+        });
+        assert!(focused, "the focus left the form for the sidebar");
+        escape(&mut w);
+        assert!(w.read(|ws, _| ws.new_project.is_none()));
+        let screen = w.read(|ws, cx| ws.store.read(cx).state.screen.clone());
+        assert_eq!(screen, Screen::Project(current_project(&mut w)));
+    }
+
+    #[::core::prelude::v1::test]
+    fn cmd_p_focuses_the_repository_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut w, _) = board(dir.path());
+        w.act(Action::OpenNewProject);
+        w.act(Action::LeaveNewProject);
+        w.cx.simulate_keystrokes("cmd-p");
+        w.cx.run_until_parked();
+        let focused = w.ws.update_in(&mut w.cx, |ws, window, cx| {
+            ws.sidebar.read(cx).filter_focused(window, cx)
+        });
+        assert!(focused, "⌘P puts the caret in the filter");
+        w.cx.simulate_input("pan");
+        w.cx.run_until_parked();
+        assert!(filtering(&mut w));
+        assert!(w.read(|ws, _| ws.new_project.is_none()));
     }
 }
