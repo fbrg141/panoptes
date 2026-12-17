@@ -10,7 +10,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use panoptes_core::checks::scan_repo;
-use panoptes_core::counts::counts;
 use panoptes_core::model::{Project, ProjectId, Snapshot, TreeNode};
 use panoptes_core::store::ProjectStore;
 use panoptes_core::tree;
@@ -269,7 +268,8 @@ pub fn page_model(
     selected_repo: Option<&Path>,
     repositories: &[PathBuf],
 ) -> ProjectPage {
-    let counts = counts(project);
+    // `repositories` was read from the disk once for this refresh; reading
+    // it again through `counts` would walk every folder a second time.
     let board_for = |repo: &PathBuf| FolderBoard {
         folder: repo.clone(),
         board: snapshot.boards.get(repo).cloned(),
@@ -281,8 +281,8 @@ pub fn page_model(
     ProjectPage {
         id: project.id.clone(),
         name: project.name.clone(),
-        folder_count: counts.folders,
-        repo_count: counts.repos,
+        folder_count: count(project.folders.len()),
+        repo_count: count(repositories.len()),
         boards,
         selected_repo: selected_repo.map(Path::to_path_buf),
         confirm_remove: false,
@@ -369,8 +369,20 @@ impl Workspace {
         }
         let roots = &self.roots;
         let root = |path: &Path| roots.get(path).cloned().unwrap_or_else(|| root_node(path));
-        let repositories =
-            |project: &Project| panoptes_core::counts::repositories(&project.folders);
+        // Finding a project's repositories reads the disk, so it happens once
+        // per project per refresh and the sidebar and the page share it.
+        let found: HashMap<ProjectId, Vec<PathBuf>> = state
+            .snapshot
+            .projects
+            .iter()
+            .map(|project| {
+                (
+                    project.id.clone(),
+                    panoptes_core::counts::repositories(&project.folders),
+                )
+            })
+            .collect();
+        let repositories = |project: &Project| found.get(&project.id).cloned().unwrap_or_default();
         let project = match &state.screen {
             Screen::Project(id) => state.snapshot.projects.iter().find(|p| &p.id == id),
             _ => None,
