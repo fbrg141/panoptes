@@ -390,7 +390,7 @@ pub enum MatrixCell {
 pub struct MatrixRow {
     pub repo: PathBuf,
     pub name: String,
-    /// `None` while the repository has not been scanned.
+    /// Whether the repository has been scanned yet.
     pub scanned: bool,
     /// One cell per category, in [`CATEGORIES`] order.
     pub cells: [MatrixCell; CATEGORY_COUNT],
