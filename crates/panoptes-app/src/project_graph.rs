@@ -511,6 +511,34 @@ pub struct GraphPoint {
     pub y: f32,
 }
 
+/// The cubic curve an edge is drawn as: it leaves `start` and enters `end`
+/// horizontally, so edges fanning out of one node read as a bundle rather
+/// than as straight lines crossing at sharp angles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeCurve {
+    pub start: GraphPoint,
+    pub control_a: GraphPoint,
+    pub control_b: GraphPoint,
+    pub end: GraphPoint,
+}
+
+/// The curve from `from` to `to`, its control points half way across.
+pub fn edge_curve(from: GraphPoint, to: GraphPoint) -> EdgeCurve {
+    let bend = (to.x - from.x) / 2.;
+    EdgeCurve {
+        start: from,
+        control_a: GraphPoint {
+            x: from.x + bend,
+            y: from.y,
+        },
+        control_b: GraphPoint {
+            x: to.x - bend,
+            y: to.y,
+        },
+        end: to,
+    }
+}
+
 /// A node's fixed box on the page.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NodeArea {
@@ -1057,6 +1085,18 @@ mod tests {
             .into_iter()
             .find(|check| check.name == name)
             .expect(name)
+    }
+
+    #[::core::prelude::v1::test]
+    fn an_edge_curve_leaves_and_enters_horizontally() {
+        let from = GraphPoint { x: 240., y: 25. };
+        let to = GraphPoint { x: 308., y: 75. };
+        let curve = edge_curve(from, to);
+        assert_eq!((curve.start, curve.end), (from, to));
+        assert_eq!(curve.control_a.y, from.y);
+        assert_eq!(curve.control_b.y, to.y);
+        assert_eq!(curve.control_a.x, 274.);
+        assert_eq!(curve.control_b.x, 274.);
     }
 
     #[::core::prelude::v1::test]

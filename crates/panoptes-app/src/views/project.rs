@@ -35,10 +35,10 @@ use crate::project_graph::{
     MatrixRow, NodeArea, OverviewGraph, OverviewNodeId, RepoGraph, RepoNodeId, TRIGGERS,
     any_scanned, base_name, card_selector, category_detail, category_id, category_node_selector,
     category_title, category_total, check_detail, check_graph, check_key, check_node_selector,
-    count, filtered_line, matched_checks, matrix, matrix_cell_selector, overview_graph, plural,
-    repository_caption, repository_detail, repository_node_selector, source_detail, source_line,
-    source_node_selector, total_checks, trigger_counts, trigger_detail, trigger_id, trigger_label,
-    trigger_node_selector, visible_checks, visible_columns,
+    count, edge_curve, filtered_line, matched_checks, matrix, matrix_cell_selector, overview_graph,
+    plural, repository_caption, repository_detail, repository_node_selector, source_detail,
+    source_line, source_node_selector, total_checks, trigger_counts, trigger_detail, trigger_id,
+    trigger_label, trigger_node_selector, visible_checks, visible_columns,
 };
 use crate::state::{Action, Dispatch, FolderBoard, ProjectPage};
 use crate::theme::{Palette, PaletteExt as _};
@@ -274,7 +274,10 @@ fn edge_layer(width: f32, height: f32, lines: Vec<EdgeLine>, p: &Palette) -> Div
     div().absolute().top_0().left_0().child(
         canvas(
             |_, _, _| (),
-            move |_, _, window, _| {
+            // `paint_path` draws in window coordinates and the graph's points
+            // are the frame's own, so every edge starts from the canvas's
+            // origin: wherever the page and its scroll put the frame.
+            move |bounds, _, window, _| {
                 for line in &lines {
                     let (color, weight) = if line.highlighted {
                         (strong, 1.5)
@@ -283,10 +286,7 @@ fn edge_layer(width: f32, height: f32, lines: Vec<EdgeLine>, p: &Palette) -> Div
                     } else {
                         (normal, 1.)
                     };
-                    let mut builder = PathBuilder::stroke(px(weight));
-                    builder.move_to(point(px(line.from.x), px(line.from.y)));
-                    builder.line_to(point(px(line.to.x), px(line.to.y)));
-                    if let Ok(path) = builder.build() {
+                    if let Some(path) = edge_path(bounds.origin, line, weight) {
                         window.paint_path(path, color);
                     }
                 }
@@ -295,6 +295,22 @@ fn edge_layer(width: f32, height: f32, lines: Vec<EdgeLine>, p: &Palette) -> Div
         .w(px(width))
         .h(px(height)),
     )
+}
+
+/// One edge as a path in window coordinates: a curve that leaves its start
+/// and enters its end horizontally, placed at `origin`, the canvas's corner.
+fn edge_path(
+    origin: Point<Pixels>,
+    line: &EdgeLine,
+    weight: f32,
+) -> Option<gpui_kit::Path<Pixels>> {
+    let at =
+        |point_in_frame: GraphPoint| origin + point(px(point_in_frame.x), px(point_in_frame.y));
+    let curve = edge_curve(line.from, line.to);
+    let mut builder = PathBuilder::stroke(px(weight));
+    builder.move_to(at(curve.start));
+    builder.cubic_bezier_to(at(curve.end), at(curve.control_a), at(curve.control_b));
+    builder.build().ok()
 }
 
 /// The middle of an edge: where its label sits.
@@ -2385,15 +2401,28 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn an_edge_builds_into_a_path_the_canvas_paints() {
-        let mut builder = PathBuilder::stroke(px(1.));
-        builder.move_to(point(px(8.), px(16.)));
-        builder.line_to(point(px(308.), px(16.)));
-        assert!(builder.build().is_ok());
-        let mut highlighted = PathBuilder::stroke(px(1.5));
-        highlighted.move_to(point(px(240.), px(16.)));
-        highlighted.line_to(point(px(308.), px(66.)));
-        assert!(highlighted.build().is_ok());
+    fn an_edge_is_painted_where_its_canvas_is_not_at_the_window_corner() {
+        let line = EdgeLine {
+            from: GraphPoint { x: 240., y: 16. },
+            to: GraphPoint { x: 308., y: 66. },
+            highlighted: false,
+            dimmed: false,
+        };
+        let origin = point(px(400.), px(300.));
+        let path = edge_path(origin, &line, 1.).expect("an edge builds");
+        let bounds = path.bounds;
+        // The stroke widens the box by half its weight on every side.
+        let slack = 1.;
+        assert!(
+            bounds.origin.x >= px(400. + 240. - slack) && bounds.origin.y >= px(300. + 16. - slack),
+            "the edge starts at the canvas's origin plus its point, not at the window's: {bounds:?}"
+        );
+        assert!(
+            bounds.bottom_right().x <= px(400. + 308. + slack)
+                && bounds.bottom_right().y <= px(300. + 66. + slack),
+            "the curve stays between its two ends: {bounds:?}"
+        );
+        assert!(edge_path(origin, &line, 1.5).is_some());
     }
 
     #[::core::prelude::v1::test]
