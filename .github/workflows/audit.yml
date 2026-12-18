@@ -1,11 +1,14 @@
-# Audit the committed lockfile with RustSec. The scheduled run catches new
-# advisories even when no dependency has changed.
+# Audit the committed lockfile with RustSec. Only a lockfile change or a new
+# advisory can change the result, so pull requests and pushes run it only when
+# Cargo.lock or this workflow changes; the nightly run catches new advisories.
 name: Dependency audit
 
 on:
   pull_request:
+    paths: [Cargo.lock, .github/workflows/audit.yml]
   push:
     branches: [main]
+    paths: [Cargo.lock, .github/workflows/audit.yml]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
