@@ -133,6 +133,12 @@ impl ProjectPageView {
                 .py(px(6.))
                 .rounded(px(RADIUS_SM))
                 .hover(move |s| s.bg(hover))
+                .child(optic(
+                    "repository",
+                    OpticState::for_scan(row.scanned),
+                    OPTIC_ROW,
+                    p,
+                ))
                 .child(text(row.name.clone()).t_body_strong().text_color(p.ink))
                 .child(
                     text(repository_caption(row))
@@ -281,7 +287,7 @@ impl ProjectPageView {
 /// The canvas under a graph's nodes: every edge as a path, so nothing is a
 /// clickable edge and no execution or dependency is implied.
 pub(super) fn edge_layer(width: f32, height: f32, lines: Vec<EdgeLine>, p: &Palette) -> Div {
-    let (strong, normal, faint) = (p.line_strong, p.line, p.line_strong.opacity(0.25));
+    let (strong, normal, faint) = (p.ink, p.ink_faint, p.line_strong);
     div().absolute().top_0().left_0().child(
         canvas(
             |_, _, _| (),
@@ -399,7 +405,7 @@ fn graph_node(
         dimmed,
     } = node;
     let (border, hover, focus) = (
-        if selected { p.ink_muted } else { p.line },
+        if selected { p.ink } else { p.line_strong },
         p.surface_raised,
         p.focus,
     );
@@ -416,10 +422,22 @@ fn graph_node(
         .flex()
         .flex_col()
         .justify_center()
-        .bg(p.surface)
+        .bg(p.bg)
         .border_1()
         .border_color(border)
         .rounded(px(RADIUS_SM))
+        .when(selected, |node| {
+            // The selection bar: the one place blue marks a choice.
+            node.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(2.))
+                    .bg(p.primary),
+            )
+        })
         .when(dimmed, |node| node.opacity(0.45))
         .hover(move |s| s.bg(hover))
         .child(

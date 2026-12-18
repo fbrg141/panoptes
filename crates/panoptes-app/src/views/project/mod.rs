@@ -33,8 +33,9 @@ use panoptes_core::model::{BoardSummary, Category, Check, CheckBoard, ProjectId,
 
 use crate::ds::{
     self, Button, FieldState, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, Tooltip, Type as _,
-    input_frame,
+    input_frame, optic,
 };
+use crate::optic::OpticState;
 use crate::project_graph::{
     CATEGORIES, CATEGORY_COUNT, CheckKey, Detail, Filters, GraphPoint, Matrix, MatrixCell,
     MatrixRow, NodeArea, OverviewGraph, OverviewNodeId, RepoGraph, RepoNodeId, TRIGGERS,
@@ -48,6 +49,9 @@ use crate::project_graph::{
 use crate::state::{Action, Dispatch, FolderBoard, ProjectPage};
 use crate::theme::{Palette, PaletteExt as _};
 use crate::zoom::px;
+
+/// A repository row's optic, in points.
+const OPTIC_ROW: f32 = 14.;
 
 mod detail;
 mod filters;
@@ -76,9 +80,9 @@ pub const PAGE_WIDTH: f32 = 1240.;
 pub const GRAPH_MAX_HEIGHT: f32 = 520.;
 
 /// A matrix cell's width, and the width of its row's name and count columns.
-const CELL_WIDTH: f32 = 86.;
+const CELL_WIDTH: f32 = 74.;
 const ROW_NAME_WIDTH: f32 = 220.;
-const ROW_COUNT_WIDTH: f32 = 120.;
+const ROW_COUNT_WIDTH: f32 = 150.;
 /// The distance between two neighbours of a matrix row or heading.
 const MATRIX_GAP: f32 = 2.;
 /// The matrix's full width, so its columns stay put and scroll sideways
