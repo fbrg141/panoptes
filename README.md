@@ -1,5 +1,14 @@
 # Panoptes
 
+> **Retired and archived (December 2026).** Panoptes is no longer developed.
+> Agent-driven verification skills, where the agent itself builds and runs the
+> checks for each change and hands back the evidence, made a separate
+> dashboard of every check unnecessary: users need the evidence, not the whole
+> stack of checks. The repository stays up as a record of the work: a native
+> macOS app in Rust and GPUI, releases up to v0.6.0, and the project ontology
+> in [`knowledge/`](knowledge/). Issues and pull requests are closed to new
+> activity.
+
 A read-only watchroom for the repositories your coding agents work in: every
 check your repositories already run, per project, in one window. macOS 13+,
 MIT licensed, early.
