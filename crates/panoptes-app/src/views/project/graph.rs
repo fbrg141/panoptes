@@ -56,14 +56,19 @@ impl ProjectPageView {
         p: &Palette,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        let repository = match &self.selection {
+            Selection::Repository(repo) => Some(repo.as_path()),
+            _ => None,
+        };
+        let focused = repository.is_some() || self.category.is_some();
         let mut lines = Vec::new();
         let mut labels = Vec::new();
         for (index, edge) in graph.edges.iter().enumerate() {
             let line = EdgeLine {
                 from: edge.from,
                 to: edge.to,
-                highlighted: self.category == Some(edge.category),
-                dimmed: false,
+                highlighted: edge.lit(repository, self.category),
+                dimmed: focused && !edge.lit(repository, self.category),
             };
             labels.push((index, edge_middle(&line), edge.count.to_string()));
             lines.push(line);
@@ -181,8 +186,21 @@ impl ProjectPageView {
         col.child(self.compact_checks(folder, board, filters, p, cx))
     }
 
+    /// The node of `graph` the selection stands on, if it is a check, one of
+    /// the graph's source files or a trigger.
+    fn repo_focus(&self, graph: &RepoGraph) -> Option<RepoNodeId> {
+        match &self.selection {
+            Selection::Check(key) => Some(RepoNodeId::Check(key.clone())),
+            Selection::Source { repo, file } if *repo == graph.repo => {
+                Some(RepoNodeId::Source(file.clone()))
+            }
+            Selection::Trigger(trigger) => Some(RepoNodeId::Trigger(*trigger)),
+            _ => None,
+        }
+    }
+
     /// The graph itself: a node per source file, check and trigger, and the
-    /// edges between them. The selected check's own nodes and edges stay
+    /// edges between them. The selected node and the path through it stay
     /// lit; the rest dim.
     pub(super) fn repository_frame(
         &self,
@@ -191,11 +209,20 @@ impl ProjectPageView {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let selected = self.selected_check();
-        let touched = |id: &RepoNodeId| selected.is_some_and(|check| graph.touches(id, check));
+        let focus = self.repo_focus(graph);
+        let lit_edges = focus
+            .as_ref()
+            .map(|focus| graph.lit_edges(focus))
+            .unwrap_or_default();
+        let lit_nodes = focus
+            .as_ref()
+            .map(|focus| graph.lit_nodes(focus))
+            .unwrap_or_default();
+        let touched = |id: &RepoNodeId| lit_nodes.contains(id);
         let mut lines = Vec::new();
-        for edge in &graph.edges {
-            let lit = touched(&edge.from) && touched(&edge.to);
-            let dimmed = selected.is_some() && !lit;
+        for (index, edge) in graph.edges.iter().enumerate() {
+            let lit = lit_edges.get(index).copied().unwrap_or(false);
+            let dimmed = focus.is_some() && !lit;
             lines.push(EdgeLine {
                 from: edge.from_point,
                 to: edge.to_point,
@@ -236,7 +263,7 @@ impl ProjectPageView {
                     caption: node.caption.clone(),
                     tooltip: node.tooltip.clone(),
                     selected: selected_node,
-                    dimmed: selected.is_some() && !touched(&node.id),
+                    dimmed: focus.is_some() && !touched(&node.id),
                 },
                 self.focus.get(&selector),
                 p,
