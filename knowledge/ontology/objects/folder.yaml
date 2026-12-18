@@ -1,0 +1,35 @@
+# Ontology · object type · Folder
+
+id: E-folder
+title: Folder
+owner: SR-file-system
+description: A folder on the user's Mac that a project lists, or a directory inside one, as the sidebar's folder
+  tree shows it.
+purpose:
+  status: open
+  question: Q-purpose-of-folder-and-source
+operationalPrinciples:
+- text: If the user expands a folder in the tree, its child directories are listed by name, without .git,
+    node_modules and target and at most two hundred, and expanding it again does not read the disk again.
+  status: as-built
+  basis:
+  - AC-toggle-folder
+  - R-folder-tree-listing
+identity:
+  key:
+  - path
+  description: Its path on the disk.
+properties:
+- name: name
+  meaning: Its last path component.
+- name: is a git repository
+  meaning: Whether it holds a .git directory or file.
+- name: has children
+  meaning: Whether it has a child directory the tree would list.
+- name: expanded
+  meaning: Whether the user opened it in the tree. Not saved.
+status: as-built
+source:
+  kind: code
+  label: TreeNode, the folder tree
+  ref: crates/panoptes-core/src/tree.rs

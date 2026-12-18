@@ -1,0 +1,116 @@
+# Process · Watch a project · realization
+# Which code realizes each capability, lifecycle transition, synchronization, rule and view, at the snapshot in
+# ontology/realization.yaml. A binding is repo / path / symbol.
+
+process: watch-a-project
+snapshot: { repo: fbrg141/panoptes, commit: d20f43da06ea892a9b3487dbd598338c22668adb }
+
+realizations:
+- id: T-project-store
+  title: The project store saves and removes projects
+  realizes: [C-manage-projects, LC-project.create, LC-project.rename, LC-project.remove, P-save-projects,
+    R-project-name-not-blank, R-project-ids-unique, R-project-store-writes-atomically,
+    R-unreadable-store-is-not-overwritten]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub fn add }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub fn rename }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub fn remove }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: fn clean_name }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: fn unique_id }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: fn save }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: fn move_aside }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: fn a_corrupt_file_is_kept_as_bak_and_the_store_starts_empty }
+
+- id: T-app-state
+  title: The app state applies the user's actions
+  realizes: [C-browse, LC-project.ask-remove, LC-project.cancel-remove, S-other-action-cancels-removal,
+    S-created-project-is-shown, S-removed-project-is-toasted, S-shown-project-gone-shows-first,
+    R-removing-leaves-folders, A-user, P-manage-projects, P-browse]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: pub enum Action }
+  - { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: pub fn apply }
+  - { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: pub fn receive }
+  - { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: fn remove_asks_first_and_any_other_action_cancels }
+  - { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: fn a_removed_project_is_toasted_and_the_next_one_shown }
+
+- id: T-new-project
+  title: The new-project view
+  realizes: [V-new-project, R-project-needs-folder]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/new_project.rs, symbol: pub fn project_name }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/new_project.rs, symbol: fn the_name_defaults_to_the_first_checked_folder }
+
+- id: T-backend
+  title: The backend polls and answers commands
+  realizes: [C-watch, A-panoptes, LC-check-board.build, LC-check-board.rebuild, LC-check-board.drop,
+    S-command-polls-at-once, S-poll-finds-repositories, S-new-repository-gets-board, S-changed-file-rebuilds-board,
+    S-lost-repository-drops-board]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: pub fn poll }
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: fn work }
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: fn repos }
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: fn mtimes }
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: fn a_board_is_rebuilt_only_when_a_scanned_file_changes }
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: fn a_removed_project_and_its_board_leave_the_next_snapshot }
+
+- id: T-launch
+  title: The first project is shown at launch
+  realizes: [S-launch-shows-first-project]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: pub fn first_selection }
+  - { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: fn the_first_project_is_selected_only_from_the_welcome_screen }
+
+- id: T-repositories-and-tree
+  title: Repositories and the folder tree are read from the disk
+  realizes: [R-repository-depth, R-folder-tree-listing, P-read-repositories]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/counts.rs, symbol: pub fn repositories }
+  - { repo: panoptes, path: crates/panoptes-core/src/counts.rs, symbol: fn repositories_are_the_folder_itself_and_its_git_children }
+  - { repo: panoptes, path: crates/panoptes-core/src/tree.rs, symbol: pub fn children }
+  - { repo: panoptes, path: crates/panoptes-core/src/tree.rs, symbol: fn skipped_names_and_files_are_left_out }
+
+- id: T-board
+  title: The board merges what the scanners found
+  realizes: [R-one-check-per-command, R-by-hand-only-when-not-automated, R-board-columns-in-category-order,
+    R-board-counts-match]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: pub fn build_board }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: fn make_check }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: fn summarize }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: fn same_commands_merge_their_triggers_and_sorted_sources }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: fn by_hand_is_dropped_when_automated_and_added_when_not }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: fn empty_columns_are_left_out_and_the_rest_keep_category_order }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/mod.rs, symbol: fn the_panoptes_repo_scans_to_the_expected_board }
+
+- id: T-read-only
+  title: The build fails when Panoptes would start a process or write a file
+  realizes: [R-panoptes-only-reads]
+  bindings:
+  - { repo: panoptes, path: scripts/check-readonly.sh, symbol: store.rs }
+  - { repo: panoptes, path: scripts/check.sh, symbol: check-readonly.sh }
+
+- id: T-views
+  title: The sidebar, the project page and the detail panel
+  realizes: [V-sidebar, V-project-page, V-repository-board, V-detail, R-unscanned-is-not-empty]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: SidebarModel }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: pub struct ProjectPageView }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn matrix }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn check_graph }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn check_detail }
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: pub struct FolderBoard }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn an_unscanned_repository_says_so_and_a_scanned_empty_one_says_no_checks }
+
+- id: T-optic
+  title: The status mark says scanned or not
+  realizes: [R-optic-never-says-passed]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/optic.rs, symbol: pub fn for_scan }
+  - { repo: panoptes, path: crates/panoptes-app/src/optic.rs, symbol: fn a_scanned_repository_is_done_and_an_unscanned_one_idle }
+
+notBuilt:
+- item: LC-project.rename
+  note: The store's rename is built and tested, but no action in the app lets the user rename a project
+    (Q-rename-project).
+- item: R-checks-are-never-run
+  note: Specified, not as-built; no code is needed for it beyond R-panoptes-only-reads.

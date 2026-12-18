@@ -1,0 +1,46 @@
+# Ontology · object type · Check board
+
+id: E-check-board
+title: Check board
+owner: SR-panoptes-memory
+description: Every check one repository runs on itself, grouped by category and counted, built only by reading
+  the repository's files.
+purpose:
+  text: Show what one repository has set up to check itself, never what passed.
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: Read, do not drive: the watchroom (2026-12-08)'
+    ref: docs/decisions.md#read-do-not-drive-the-watchroom
+operationalPrinciples:
+- text: If a file the board was built from changes, the board is rebuilt within one poll; if nothing changes,
+    nothing is read again.
+  status: as-built
+  basis:
+  - LC-check-board
+  - S-changed-file-rebuilds-board
+- text: If a repository has not been scanned yet it reads as not scanned, and if it was scanned and has no checks it
+    reads as having none.
+  status: as-built
+  basis:
+  - R-unscanned-is-not-empty
+identity:
+  key:
+  - repository
+  description: One board per repository path.
+properties:
+- name: columns
+  meaning: The checks grouped by category, in category order, with empty categories left out.
+- name: total
+  meaning: How many checks the board has.
+- name: before push and in CI
+  meaning: How many checks run both before a push and in CI.
+- name: only by hand
+  meaning: How many checks nothing runs.
+- name: scanned files
+  meaning: The repository's files the board was built from; a change to one of them rebuilds the board.
+status: as-built
+source:
+  kind: code
+  label: CheckBoard, build_board
+  ref: crates/panoptes-core/src/checks/board.rs

@@ -1,0 +1,69 @@
+# Ontology · link types
+
+links:
+- id: L-project-folder
+  title: A project lists its folders
+  from: E-project
+  name: lists
+  to: E-folder
+  cardinality: one or more
+  inverse: { name: listed by, cardinality: many }
+  meaning: The folders the user checked when creating the project, in that order.
+  status: as-built
+  source: { kind: code, label: Project.folders, ref: crates/panoptes-core/src/model.rs }
+
+- id: L-folder-repository
+  title: A folder holds repositories
+  from: E-folder
+  name: holds
+  to: E-repository
+  cardinality: many
+  inverse: { name: held by, cardinality: many }
+  meaning: The folder itself when it is a git repository, and each direct child directory that is one.
+  status: as-built
+  source: { kind: code, label: repositories, ref: crates/panoptes-core/src/counts.rs }
+
+- id: L-folder-child
+  title: A folder contains folders
+  from: E-folder
+  name: contains
+  to: E-folder
+  cardinality: many
+  inverse: { name: inside, cardinality: one }
+  meaning: The child directories the folder tree lists.
+  status: as-built
+  source: { kind: code, label: children, ref: crates/panoptes-core/src/tree.rs }
+
+- id: L-repository-board
+  title: A repository has a check board
+  from: E-repository
+  name: has board
+  to: E-check-board
+  cardinality: zero or one
+  inverse: { name: built for, cardinality: one }
+  meaning: The board built from the repository's files; none until it was scanned.
+  status: as-built
+  source: { kind: code, label: Snapshot.boards, ref: crates/panoptes-core/src/model.rs }
+
+- id: L-board-check
+  title: A board shows checks
+  from: E-check-board
+  name: shows
+  to: E-check
+  cardinality: many
+  inverse: { name: on, cardinality: one }
+  meaning: Every check found in the repository, each in its category's column.
+  status: as-built
+  source: { kind: code, label: CheckBoard.columns, ref: crates/panoptes-core/src/model.rs }
+
+- id: L-check-source
+  title: A check was found at sources
+  from: E-check
+  name: found at
+  to: E-check-source
+  cardinality: one or more
+  inverse: { name: where was found, cardinality: many }
+  meaning: Every place the check's command was seen, sorted by file and line, without repeats. One line can hold
+    several commands.
+  status: as-built
+  source: { kind: code, label: Check.sources, ref: crates/panoptes-core/src/model.rs }

@@ -1,0 +1,48 @@
+# Ontology · object type · Check
+
+id: E-check
+title: Check
+owner: SR-panoptes-memory
+description: One command a repository runs on itself, with every place it was found and every way it runs.
+purpose:
+  text: Show a check the repository already runs, where it is set up and when it runs.
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: Read, do not drive: the watchroom (2026-12-08)'
+    ref: docs/decisions.md#read-do-not-drive-the-watchroom
+operationalPrinciples:
+- text: If a hook and a CI workflow run the same command, the board shows one check carrying both triggers and both
+    sources.
+  status: as-built
+  basis:
+  - R-one-check-per-command
+- text: If nothing runs a check before a commit, before a push, in CI or on a schedule, it reads as run by hand.
+  status: as-built
+  basis:
+  - R-by-hand-only-when-not-automated
+identity:
+  key:
+  - repository
+  - command
+  description: The command as written, normalized (quotes, leading exec, script-relative prefixes and shell
+    variables removed), within one repository. Its name is not part of its identity.
+properties:
+- name: command
+  meaning: The normalized command line.
+- name: name
+  meaning: A readable name, from the table of known tools, else the script's file name, else the command's first
+    word.
+- name: what
+  meaning: One line on what it does, from the table of known tools or the script's header comment.
+- name: category
+  values: [style, types, tests, build, security, history, runtime]
+  meaning: What kind of thing it guards; runtime when nothing else is known.
+- name: triggers
+  values: [commit, push, CI, scheduled, by hand, agents told]
+  meaning: When it runs; several at once. Agents told means an agent instruction file tells agents to run it.
+status: as-built
+source:
+  kind: code
+  label: Check, make_check, normalize_command
+  ref: crates/panoptes-core/src/checks/board.rs

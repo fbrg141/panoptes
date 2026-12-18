@@ -1,0 +1,44 @@
+# Ontology · systems of record
+# Panoptes holds almost nothing itself: it reads the user's disk and each repository's own files, and keeps only
+# its list of projects.
+
+systems:
+- id: SR-file-system
+  title: The user's folders
+  description: The folders on the user's Mac that a project lists, and the directories inside them. Panoptes reads
+    them and never changes them.
+  status: as-built
+  source:
+    kind: code
+    label: Folder tree and repository discovery
+    ref: crates/panoptes-core/src/tree.rs
+
+- id: SR-repository-files
+  title: A repository's own files
+  description: The files in which a repository sets up the checks it runs on itself, such as its git hooks and git
+    config, CI workflows, agent instruction files, package and make files, and the shell scripts these call.
+  status: as-built
+  source:
+    kind: code
+    label: The check scanners
+    ref: crates/panoptes-core/src/checks/mod.rs
+
+- id: SR-project-store
+  title: Panoptes' saved projects
+  description: One versioned file in Panoptes' application support folder, holding the user's projects. The only
+    thing Panoptes writes.
+  status: as-built
+  source:
+    kind: code
+    label: The project store
+    ref: crates/panoptes-core/src/store.rs
+
+- id: SR-panoptes-memory
+  title: What Panoptes holds while it runs
+  description: What Panoptes works out from the other systems and keeps only while it runs, such as each
+    repository's check board and what the user has selected. Nothing here is saved.
+  status: as-built
+  source:
+    kind: code
+    label: The polling loop and the app state
+    ref: crates/panoptes-app/src/backend.rs

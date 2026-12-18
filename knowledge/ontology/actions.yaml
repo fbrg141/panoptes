@@ -1,0 +1,146 @@
+# Ontology · action types
+
+actions:
+- id: AC-create-project
+  title: Create a project
+  performedBy: person
+  description: The user picks folders with the system folder picker, keeps the ones they want checked, optionally
+    types a name, and creates the project. Without a typed name it takes the first checked folder's name.
+  parameters:
+  - { name: name, object: E-project, cardinality: one, meaning: 'What was typed, trimmed, or else the first checked folder''s name.' }
+  - { name: folders, object: E-folder, cardinality: one or more, meaning: The checked folders, in the order checked. }
+  edits:
+  - { object: E-project, does: creates, what: A saved project with a new id. }
+  links: [L-project-folder]
+  status: as-built
+  source: { kind: code, label: Action::CreateProject, ref: crates/panoptes-app/src/state.rs }
+
+- id: AC-ask-remove-project
+  title: Ask to remove a project
+  performedBy: person
+  description: The user asks to remove the project shown; Panoptes asks them to confirm.
+  parameters:
+  - { name: project, object: E-project, cardinality: one, meaning: The project to remove. }
+  edits:
+  - { object: E-project, does: changes, what: Its removal confirmation is pending. }
+  links: []
+  status: as-built
+  source: { kind: code, label: Action::AskRemoveProject, ref: crates/panoptes-app/src/state.rs }
+
+- id: AC-cancel-remove-project
+  title: Cancel removing a project
+  performedBy: person
+  description: The user cancels the confirmation, or presses Escape.
+  parameters:
+  - { name: project, object: E-project, cardinality: one, meaning: The project waiting for confirmation. }
+  edits:
+  - { object: E-project, does: changes, what: Its removal confirmation is no longer pending. }
+  links: []
+  status: as-built
+  source: { kind: code, label: Action::CancelRemoveProject, ref: crates/panoptes-app/src/state.rs }
+
+- id: AC-remove-project
+  title: Remove a project
+  performedBy: person
+  description: The user confirms; Panoptes forgets the project. Its folders are left as they are.
+  parameters:
+  - { name: project, object: E-project, cardinality: one, meaning: The project to forget. }
+  edits:
+  - { object: E-project, does: removes, what: The project is no longer saved. }
+  links: [L-project-folder]
+  status: as-built
+  source: { kind: code, label: Action::RemoveProject, ref: crates/panoptes-app/src/state.rs }
+
+- id: AC-rename-project
+  title: Rename a project
+  performedBy: person
+  description: Gives a saved project a new name. The project store can do it; nothing in the app lets the user ask
+    for it.
+  parameters:
+  - { name: project, object: E-project, cardinality: one, meaning: The project to rename. }
+  - { name: name, object: E-project, cardinality: one, meaning: The new name, trimmed. }
+  edits:
+  - { object: E-project, does: changes, what: Its name. }
+  links: []
+  status: as-built
+  source: { kind: code, label: ProjectStore::rename, ref: crates/panoptes-core/src/store.rs }
+  questions: [Q-rename-project]
+
+- id: AC-select-project
+  title: Show a project
+  performedBy: person
+  description: The user picks a project in the sidebar; its page shows every repository.
+  parameters:
+  - { name: project, object: E-project, cardinality: one, meaning: The project to show. }
+  edits: []
+  links: []
+  status: as-built
+  source: { kind: code, label: Action::SelectProject, ref: crates/panoptes-app/src/state.rs }
+
+- id: AC-select-repository
+  title: Show one repository
+  performedBy: person
+  description: The user picks a repository in the sidebar, the graph or the table; the project page shows only its
+    checks.
+  parameters:
+  - { name: project, object: E-project, cardinality: one, meaning: The project the repository is shown in. }
+  - { name: repository, object: E-repository, cardinality: one, meaning: The repository to show. }
+  edits:
+  - { object: E-repository, does: changes, what: It is the selected repository. }
+  links: []
+  status: as-built
+  source: { kind: code, label: Action::SelectRepository, ref: crates/panoptes-app/src/state.rs }
+
+- id: AC-toggle-folder
+  title: Open or close a folder in the tree
+  performedBy: person
+  description: The user expands or collapses a folder in the sidebar's folder tree. Its children are read the first
+    time only.
+  parameters:
+  - { name: folder, object: E-folder, cardinality: one, meaning: The folder to open or close. }
+  edits:
+  - { object: E-folder, does: changes, what: Whether it is expanded. }
+  links: [L-folder-child]
+  status: as-built
+  source: { kind: code, label: Action::ToggleTree, ref: crates/panoptes-app/src/state.rs }
+
+- id: AC-poll
+  title: Poll
+  performedBy: system
+  description: Every two seconds, and at once after the user creates or removes a project, Panoptes finds the
+    repositories of every project, builds the boards that are missing or out of date, drops the boards no project
+    needs, and shows the result.
+  parameters: []
+  edits:
+  - { object: E-check-board, does: creates, what: A board for a repository that has none. }
+  - { object: E-check-board, does: changes, what: A board whose scanned files changed is built again. }
+  - { object: E-check-board, does: removes, what: A board for a repository no project holds any more. }
+  links: [L-repository-board]
+  status: as-built
+  source: { kind: code, label: Poller::poll, ref: crates/panoptes-app/src/backend.rs }
+
+- id: AC-find-repositories
+  title: Find repositories
+  performedBy: system
+  description: Reads a project's folders for git repositories, without repeats.
+  parameters:
+  - { name: folders, object: E-folder, cardinality: many, meaning: The project's folders. }
+  edits: []
+  links: [L-folder-repository]
+  status: as-built
+  source: { kind: code, label: repositories, ref: crates/panoptes-core/src/counts.rs }
+
+- id: AC-build-board
+  title: Build a check board
+  performedBy: system
+  description: Reads a repository's hooks, CI workflows, agent instruction files and package or make files, follows
+    the shell scripts they call, merges every sighting of the same command into one check, and names and files each
+    check. Runs nothing.
+  parameters:
+  - { name: repository, object: E-repository, cardinality: one, meaning: The repository to read. }
+  edits:
+  - { object: E-check-board, does: creates, what: The repository's board. }
+  - { object: E-check, does: creates, what: One check per distinct command. }
+  links: [L-repository-board, L-board-check, L-check-source]
+  status: as-built
+  source: { kind: code, label: scan_repo, ref: crates/panoptes-core/src/checks/mod.rs }

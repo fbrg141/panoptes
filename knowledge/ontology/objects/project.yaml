@@ -1,0 +1,48 @@
+# Ontology · object type · Project
+
+id: E-project
+title: Project
+owner: SR-project-store
+description: A named set of folders the user's agents work in.
+purpose:
+  text: Show, per project, the checks each repository in it already runs on itself.
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: Read, do not drive: the watchroom (2026-12-08)'
+    ref: docs/decisions.md#read-do-not-drive-the-watchroom
+operationalPrinciples:
+- text: If the user creates a project from some folders, it is saved at once, shown with its folder count, and kept
+    across launches until the user removes it.
+  status: as-built
+  basis:
+  - LC-project
+  - S-created-project-is-shown
+  - R-project-store-writes-atomically
+- text: If the user removes a project, Panoptes forgets it and the boards of repositories no other project holds,
+    and its folders are left as they are.
+  status: as-built
+  basis:
+  - LC-project
+  - S-lost-repository-drops-board
+  - R-removing-leaves-folders
+identity:
+  key:
+  - project id
+  description: An id made from the time it was created, with a suffix when two are created in the same
+    millisecond. Two projects may have the same name and the same folders.
+properties:
+- name: name
+  meaning: What the user calls the project; never blank.
+- name: folders
+  meaning: The folders it covers, in the order the user checked them.
+- name: created at
+  meaning: When it was created.
+- name: removal confirmation
+  optional: true
+  meaning: Whether the user asked to remove it and has not confirmed yet. Not saved.
+status: as-built
+source:
+  kind: code
+  label: Project, the project store
+  ref: crates/panoptes-core/src/model.rs

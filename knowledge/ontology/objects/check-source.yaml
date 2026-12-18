@@ -1,0 +1,35 @@
+# Ontology · object type · Source
+
+id: E-check-source
+title: Source
+owner: SR-repository-files
+description: A place in a repository's files where a check's command was found.
+purpose:
+  status: open
+  question: Q-purpose-of-folder-and-source
+operationalPrinciples:
+- text: If the user selects a check, every place it was found is listed, with the line and, for an agent
+    instruction, the words around it.
+  status: as-built
+  basis:
+  - V-detail
+identity:
+  key:
+  - repository
+  - file
+  - line
+  description: A file relative to the repository root and a line in it, or the whole file for a hook script.
+properties:
+- name: file
+  meaning: The file, relative to the repository root.
+- name: line
+  optional: true
+  meaning: The line, or none for a whole hook script.
+- name: note
+  optional: true
+  meaning: For an agent instruction, the clause after the command that says when to run it.
+status: as-built
+source:
+  kind: code
+  label: SourceRef
+  ref: crates/panoptes-core/src/model.rs

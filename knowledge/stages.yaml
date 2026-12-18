@@ -1,0 +1,31 @@
+# Knowledge · stages · how sure each fact is
+
+stages:
+- id: as-built
+  title: As built
+  meaning: The code does this today, at the commit in ontology/realization.yaml.
+  rules:
+  - Never edited to match a design, only extended with new facts.
+  - Every as-built fact is mapped in a realization file, or listed under notBuilt there.
+  source: { kind: code }
+- id: specified
+  title: Specified
+  meaning: The owner decided how it should be.
+  rules:
+  - Panoptes has no spec and no prototype. A specified fact cites the owner's decision, as an entry in
+    docs/decisions.md, a pull request comment, or the owner's answer to a question here.
+  - The owner may change it; the latest decision wins and keeps its source.
+  - It may add to an as-built fact but never contradict it.
+  source: { kind: designer }
+- id: open
+  title: Open
+  meaning: No source yet. The fact points to a question; once the owner answers, it becomes specified with
+    source kind designer.
+  rules:
+  - A contradiction between a decision and as-built code becomes an open question, never an edit.
+  - A question carries no suggested answer.
+
+derived:
+- An operational principle or a purpose takes the weakest stage of the facts it rests on.
+
+order: [as-built, specified, open]
