@@ -27,3 +27,20 @@ entries:
   changed: [watch-a-project]
   drift: []
   helped: no, it did not exist yet.
+- at: 2026-12-18T16:10:00+00:00
+  by: Claude, thread "Draft the Panoptes concept inventory", second pull request
+  task: Map the rest of the app as processes - exploring a project, inspecting a repository, finding a repository and
+    following the system look - and extend the shared ontology for them.
+  read: [watch-a-project, E-project, E-repository, E-check-board, E-check, E-check-source, AC-select-project,
+    AC-select-repository, AC-toggle-folder, V-project-page, V-repository-board, V-detail, V-sidebar,
+    Q-one-click-many-changes, Q-check-identity, Q-nested-repositories]
+  why: To reuse its objects, actions and views and not define them twice, and to link the new processes to the
+    questions already open.
+  raised: [Q-purpose-of-view-state, Q-two-searches, Q-zoom-unreachable]
+  answered: []
+  changed: [explore-a-project, inspect-a-repository, find-a-repository, follow-the-system-look, SR-macos-appearance,
+    E-page-view, E-detail-selection, E-repository-filter, E-window-look]
+  drift:
+  - The zoom code says Command-plus, Command-minus and Command-zero drive it, but no key binding calls it.
+  helped: partly - its objects and views carried over; nothing described what the user does on a page, which is
+    most of the app.

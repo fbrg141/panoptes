@@ -1,0 +1,29 @@
+# Process · Follow the system look · realization
+
+process: follow-the-system-look
+snapshot: { repo: fbrg141/panoptes, commit: d20f43da06ea892a9b3487dbd598338c22668adb }
+
+realizations:
+- id: T-appearance
+  title: The palette follows the system
+  realizes: [R-lean-mono-palette]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/theme.rs, symbol: pub fn apply }
+  - { repo: panoptes, path: crates/panoptes-app/src/theme.rs, symbol: fn dark_appearances_are_dark }
+
+- id: T-optic-state
+  title: The optic for a repository
+  realizes: [R-optic-shows-scanned]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/optic.rs, symbol: pub fn for_scan }
+
+- id: T-zoom
+  title: The zoom steps
+  realizes: [R-zoom-bounds]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/zoom.rs, symbol: pub fn next_zoom }
+  - { repo: panoptes, path: crates/panoptes-app/src/zoom.rs, symbol: fn zoom_steps_by_tenths_within_bounds }
+
+notBuilt:
+- item: PA-zoom
+  note: No key, menu or setting reaches the zoom (Q-zoom-unreachable).

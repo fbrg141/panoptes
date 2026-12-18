@@ -1,0 +1,185 @@
+# Process · Inspect a repository
+# From opening one repository to knowing, for a check, what it runs, where it is set up and when it runs.
+
+id: inspect-a-repository
+title: Inspect a repository
+
+trigger:
+  text: The user opens one repository - from the sidebar, a node or row of the graph of every repository, or a table
+    cell.
+  status: as-built
+  source: { kind: code, label: Action::SelectRepository, ref: crates/panoptes-app/src/state.rs }
+
+end:
+  text: The user goes back to every repository - with All repositories or Escape - or shows another project.
+  status: as-built
+  source: { kind: code, label: EscapeStep::ShowAllRepositories, ref: crates/panoptes-app/src/workspace.rs }
+
+uses:
+  systems: [SR-panoptes-memory, SR-repository-files]
+  objects: [E-project, E-repository, E-check-board, E-check, E-check-source, E-page-view, E-detail-selection]
+  links: [L-repository-board, L-board-check, L-check-source, L-page-view-selection, L-page-view-repository]
+  actions: [AC-select-repository, AC-select-project, AC-switch-mode, AC-select-detail, AC-close-detail,
+    AC-toggle-scanned-files, AC-press-escape, AC-choose-category, AC-clear-category, AC-clear-filters, AC-open-cell]
+
+views:
+- id: V-repository-lanes
+  title: One repository, as three lanes
+  actor: A-explorer
+  shows: The source files the checks were found in, the checks, and the triggers each check carries, linked by
+    edges; one node per source file, however many lines. A compact list of the checks sits under it, and a long graph
+    scrolls.
+  actions: [AC-select-detail]
+  status: as-built
+  source: { kind: code, label: check_graph, ref: crates/panoptes-app/src/project_graph.rs }
+- id: V-category-columns
+  title: One repository, as columns
+  actor: A-explorer
+  shows: A column per category holding a card per check, each column at least a minimum width.
+  actions: [AC-select-detail, AC-choose-category]
+  status: as-built
+  source: { kind: code, label: The tables, ref: crates/panoptes-app/src/views/project/table.rs }
+- id: V-scanned-files
+  title: Scanned files
+  actor: A-explorer
+  shows: Every file the repository's board was built from.
+  actions: [AC-toggle-scanned-files]
+  status: as-built
+  source: { kind: code, label: files_label, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+paths:
+- id: PA-read-a-check
+  title: Read a check
+  status: as-built
+  source: { kind: code, label: clicking_a_card_opens_every_source_and_note, ref: crates/panoptes-app/src/views/project/tests.rs }
+  steps:
+  - { action: AC-select-repository, text: The user opens a repository. }
+  - { view: V-repository-lanes, text: The page shows its sources, checks and triggers. }
+  - { action: AC-select-detail, text: The user picks a check. }
+  - { sync: S-selection-lights-its-path, text: The check's edges light up. }
+  - { view: V-detail, text: The panel shows its command, what it does and every source with its note. }
+  - { action: AC-close-detail, text: The user closes the panel, or picks the check again. }
+
+- id: PA-follow-a-source-or-trigger
+  title: Follow a source or a trigger
+  status: as-built
+  source: { kind: code, label: a_source_and_a_trigger_node_list_the_checks_they_connect_to, ref: crates/panoptes-app/src/views/project/tests.rs }
+  steps:
+  - { view: V-repository-lanes, text: The user sees the lanes. }
+  - { action: AC-select-detail, text: The user picks a source file or a trigger. }
+  - { sync: S-selection-lights-its-path, text: The path through its checks lights up. }
+  - { view: V-detail, text: The panel lists the checks it connects to. }
+
+- id: PA-check-what-was-read
+  title: Check what was read
+  status: as-built
+  source: { kind: code, label: the_board_header_lists_every_scanned_file_when_opened, ref: crates/panoptes-app/src/views/project/tests.rs }
+  steps:
+  - { view: V-repository-board, text: The header says how many checks there are and how they run. }
+  - { action: AC-toggle-scanned-files, text: The user opens the "N files" list. }
+  - { view: V-scanned-files, text: Every file the board was built from is listed. }
+
+- id: PA-back-to-every-repository
+  title: Back to every repository
+  status: as-built
+  source: { kind: code, label: escape_goes_from_a_selected_repository_back_to_every_repository, ref: crates/panoptes-app/src/workspace.rs }
+  steps:
+  - { action: AC-press-escape, text: Escape steps back one thing at a time, until the repository is no longer shown alone. }
+  - { action: AC-select-project, text: Or All repositories goes straight back. }
+
+lifecycles:
+- id: LC-detail-selection
+  title: The detail panel's selection
+  entity: E-detail-selection
+  status: as-built
+  source: { kind: code, label: Selection, ProjectPageView, ref: crates/panoptes-app/src/views/project/mod.rs }
+  states:
+  - { name: Selected, meaning: The detail panel describes one check, source, trigger, repository or category. }
+  transitions:
+  - id: select
+    kind: create
+    from: null
+    to: Selected
+    action: AC-select-detail
+    by: A-explorer
+    capability: C-explore
+    when: The user picks a check, source, trigger or table row name; keeps a category; or opens a table cell.
+    guards: []
+    effects:
+    - S-selection-lights-its-path
+  - id: switch
+    kind: transition
+    from: Selected
+    to: Selected
+    action: AC-select-detail
+    by: A-explorer
+    capability: C-explore
+    when: The user picks something else.
+    guards: []
+    effects:
+    - The panel describes the new selection.
+  - id: clear
+    kind: remove
+    from: Selected
+    to: null
+    action: AC-close-detail
+    by: A-explorer
+    capability: C-explore
+    when: The user picks the same thing again, closes the panel or presses Escape; a selected category's filter is
+      dropped; another repository is shown alone and the selection is not the category a cell opened it with; or
+      another project is shown.
+    guards: []
+    effects: []
+
+synchronizations:
+- id: S-selection-lights-its-path
+  title: A selection lights its path
+  when: { action: AC-select-detail, text: Something is selected on a graph. }
+  then:
+  - { effect: A check lights its own edges; a source or trigger lights the checks it connects to and their edges; a
+      repository or category lights its edges on the graph of every repository. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: lit_edges, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: S-another-repository-drops-the-selection
+  title: Another repository drops the selection
+  when: { action: AC-select-repository, text: Another repository, or every repository, is shown. }
+  then:
+  - { move: LC-detail-selection.clear, text: The selection goes, unless it is the category a table cell opened the
+      repository with. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: ProjectPageView::set_page, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+rules:
+- id: R-selection-lights-its-path
+  title: A selection is shown on the graph
+  text: What is selected is lit on the graph, with the edges that connect it, and only those.
+  scope: [E-detail-selection]
+  status: as-built
+  source: { kind: code, label: lit_nodes, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: R-detail-says-when-hidden
+  title: The detail says when the filters hide it
+  text: When the filters hide what is selected, the panel stays open and says so instead of closing.
+  scope: [E-detail-selection, E-page-view]
+  status: as-built
+  source: { kind: code, label: The detail panel, ref: crates/panoptes-app/src/views/project/detail.rs }
+
+- id: R-one-source-node-per-file
+  title: One source node per file
+  text: A source file is one node however many lines hold checks, and a check seen twice in one file has one edge.
+  scope: [E-check-source]
+  status: as-built
+  source: { kind: code, label: check_graph, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: R-checks-keyed-by-command
+  title: A check on the page is known by its command
+  text: The page tells checks apart by repository and command, never by name.
+  scope: [E-check]
+  status: as-built
+  source: { kind: code, label: CheckKey, ref: crates/panoptes-app/src/project_graph.rs }
+  questions: [Q-check-identity]

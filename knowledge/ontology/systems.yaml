@@ -42,3 +42,12 @@ systems:
     kind: code
     label: The polling loop and the app state
     ref: crates/panoptes-app/src/backend.rs
+
+- id: SR-macos-appearance
+  title: The Mac's light or dark appearance
+  description: The appearance the user chose in macOS; Panoptes follows it and never changes it.
+  status: as-built
+  source:
+    kind: code
+    label: observe_window_appearance
+    ref: crates/panoptes-app/src/main.rs

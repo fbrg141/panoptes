@@ -1,0 +1,29 @@
+# Ontology · object type · Repository filter
+
+id: E-repository-filter
+title: Repository filter
+owner: SR-panoptes-memory
+description: The text in the sidebar's filter field, which narrows every project in the sidebar to the repositories
+  whose name or path holds it.
+purpose:
+  status: open
+  question: Q-purpose-of-view-state
+operationalPrinciples:
+- text: If the user presses Command-P and types part of a repository's name, every project in the sidebar shows only
+    the repositories that match, and says so when none does.
+  status: as-built
+  basis:
+  - AC-filter-repositories
+  - R-repository-filter-matches-name-or-path
+identity:
+  key:
+  - window
+  description: One for the window.
+properties:
+- name: text
+  meaning: The typed text, trimmed, matched without case.
+status: as-built
+source:
+  kind: code
+  label: The sidebar's filter
+  ref: crates/panoptes-app/src/views/sidebar.rs

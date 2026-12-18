@@ -1,0 +1,71 @@
+# Process · Follow the system look
+# From the user's choice of light or dark in macOS to a window drawn to match, in the lean mono look.
+
+id: follow-the-system-look
+title: Follow the system look
+
+trigger:
+  text: Panoptes opens its window, or macOS switches between light and dark.
+  status: as-built
+  source: { kind: code, label: observe_window_appearance, ref: crates/panoptes-app/src/main.rs }
+
+end:
+  text: The window is redrawn in the matching palette.
+  status: as-built
+  source: { kind: code, label: theme::apply, ref: crates/panoptes-app/src/theme.rs }
+
+uses:
+  systems: [SR-macos-appearance]
+  objects: [E-window-look, E-repository]
+  links: []
+  actions: [AC-follow-appearance, AC-zoom]
+
+paths:
+- id: PA-switch-appearance
+  title: Switch appearance
+  status: as-built
+  source: { kind: code, label: observe_window_appearance, ref: crates/panoptes-app/src/main.rs }
+  steps:
+  - { action: AC-follow-appearance, text: macOS switches; Panoptes loads the matching palette and redraws. }
+
+- id: PA-zoom
+  title: Zoom the window
+  status: open
+  questions: [Q-zoom-unreachable]
+  steps:
+  - { action: AC-zoom, text: The window scales up, down or back to 1. }
+
+rules:
+- id: R-lean-mono-palette
+  title: The lean mono palette
+  text: Black and bone, inverted in light; blue only for the selection bar and the one primary action; red only for
+    failure; no raw colour outside the theme and the optic.
+  scope: [E-window-look]
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: The lean mono look (2026-12-18)'
+    ref: docs/decisions.md#the-lean-mono-look
+
+- id: R-optic-shows-scanned
+  title: The optic shows scanned or not
+  text: A repository's optic is done once it was scanned and idle until then.
+  scope: [E-repository, E-window-look]
+  status: as-built
+  source: { kind: code, label: OpticState::for_scan, ref: crates/panoptes-app/src/optic.rs }
+
+- id: R-zoom-bounds
+  title: Zoom stays between half and double
+  text: Zoom moves in tenths, between half and double, and resets to 1.
+  scope: [E-window-look]
+  status: as-built
+  source: { kind: code, label: next_zoom, ref: crates/panoptes-app/src/zoom.rs }
+
+questions:
+- id: Q-zoom-unreachable
+  title: Zoom with no key
+  question: Should the user be able to zoom the window, and should the zoom be kept between launches?
+  about: [AC-zoom, E-window-look, R-zoom-bounds]
+  why: The zoom code says Command-plus, Command-minus and Command-zero drive it and returns a size "to persist", and
+    every size goes through it, but no key, menu or setting calls it and nothing saves it.
+  status: needs-decision

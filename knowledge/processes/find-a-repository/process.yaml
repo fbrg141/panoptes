@@ -1,0 +1,95 @@
+# Process · Find a repository
+# From wanting one repository among many projects to having its checks on show, through the sidebar.
+
+id: find-a-repository
+title: Find a repository
+
+trigger:
+  text: The user presses Command-P, or clicks the sidebar's filter, or opens a project's Folders disclosure.
+  status: as-built
+  source: { kind: code, label: FocusRepositoryFilter, ref: crates/panoptes-app/src/ui.rs }
+
+end:
+  text: The user picks a repository and its checks are shown, or empties the filter.
+  status: as-built
+  source: { kind: code, label: The sidebar, ref: crates/panoptes-app/src/views/sidebar.rs }
+
+uses:
+  systems: [SR-file-system, SR-panoptes-memory]
+  objects: [E-project, E-folder, E-repository, E-repository-filter]
+  links: [L-project-folder, L-folder-repository, L-folder-child]
+  actions: [AC-filter-repositories, AC-select-repository, AC-select-project, AC-toggle-folder, AC-press-escape]
+
+actors:
+- id: A-finder
+  title: The user, finding a repository
+  description: The user working in the sidebar. Same person as A-user.
+  permissions: [P-browse]
+  status: as-built
+  source: { kind: code, label: The sidebar, ref: crates/panoptes-app/src/views/sidebar.rs }
+
+capabilities:
+- id: C-find
+  title: Find
+  actors: [A-finder]
+  requires: [P-browse]
+  actions: [AC-filter-repositories, AC-select-repository, AC-select-project, AC-toggle-folder, AC-press-escape]
+  status: as-built
+  source: { kind: code, label: The sidebar, ref: crates/panoptes-app/src/views/sidebar.rs }
+
+paths:
+- id: PA-jump-to-a-repository
+  title: Jump to a repository
+  status: as-built
+  source: { kind: code, label: clicking_a_sidebar_repository_navigates_and_escape_returns_to_all_repositories, ref: crates/panoptes-app/src/workspace.rs }
+  steps:
+  - { action: AC-filter-repositories, text: The user presses Command-P and types part of a name. }
+  - { view: V-sidebar, text: Every project shows only the repositories that match, and how many. }
+  - { action: AC-select-repository, text: The user picks one. }
+  - { view: V-repository-board, text: Its checks are shown. }
+  - { action: AC-press-escape, text: Escape empties the filter first, then steps back on the page. }
+
+- id: PA-browse-the-folders
+  title: Browse the folders
+  status: as-built
+  source: { kind: code, label: the_folders_disclosure_shows_the_tree_and_keeps_expanding, ref: crates/panoptes-app/src/views/sidebar.rs }
+  steps:
+  - { view: V-sidebar, text: The user opens a project's Folders disclosure. }
+  - { action: AC-toggle-folder, text: The user opens folders; each lists its child directories, git ones marked. }
+
+- id: PA-all-repositories
+  title: Back to all repositories
+  status: as-built
+  source: { kind: code, label: clicking_all_repositories_clears_the_query_and_selects_the_project, ref: crates/panoptes-app/src/views/sidebar.rs }
+  steps:
+  - { action: AC-select-project, text: The user clicks a project's All repositories row. }
+  - { sync: S-all-repositories-empties-the-filter, text: The filter is emptied and the project shows every repository. }
+
+synchronizations:
+- id: S-all-repositories-empties-the-filter
+  title: All repositories empties the filter
+  when: { action: AC-select-project, text: The user clicks a project's All repositories row. }
+  then:
+  - { action: AC-filter-repositories, text: The sidebar's filter is emptied. }
+  from: A-finder
+  to: A-finder
+  status: as-built
+  source: { kind: code, label: clicking_all_repositories_clears_the_query_and_selects_the_project, ref: crates/panoptes-app/src/views/sidebar.rs }
+
+rules:
+- id: R-repository-filter-matches-name-or-path
+  title: What the sidebar filter matches
+  text: A repository matches when its name or path holds the text, ignoring case; an empty filter matches every one.
+    A filter matching nothing keeps the project headers and says so.
+  scope: [E-repository-filter, E-repository]
+  status: as-built
+  source: { kind: code, label: matches_repository, ref: crates/panoptes-app/src/views/sidebar.rs }
+
+- id: R-selected-repository-marked-once
+  title: Only the shown project marks its repository
+  text: A repository is marked selected only in the project on show, even when another project holds the same path,
+    and only while the project still has it.
+  scope: [E-repository, E-project]
+  status: as-built
+  source: { kind: code, label: effective_selected, ref: crates/panoptes-app/src/workspace.rs }
+  questions: [Q-nested-repositories]

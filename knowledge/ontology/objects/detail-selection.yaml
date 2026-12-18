@@ -1,0 +1,35 @@
+# Ontology · object type · Detail selection
+
+id: E-detail-selection
+title: Detail selection
+owner: SR-panoptes-memory
+description: The one thing on a project's page the user selected to read about in the detail panel.
+purpose:
+  status: open
+  question: Q-purpose-of-view-state
+operationalPrinciples:
+- text: If the user selects a check, the detail panel shows its command, what it does and every source with its
+    note, and the graph lights that check's edges; selecting it again closes the panel.
+  status: as-built
+  basis:
+  - LC-detail-selection
+  - R-selection-lights-its-path
+- text: If the filters hide the selected thing, the panel stays and says so.
+  status: as-built
+  basis:
+  - R-detail-says-when-hidden
+identity:
+  key:
+  - project page
+  description: At most one selection per project page.
+properties:
+- name: kind
+  values: [check, source, trigger, repository, category]
+  meaning: What sort of thing is selected.
+- name: target
+  meaning: The check (by repository and command), the source file, the trigger, the repository or the category.
+status: as-built
+source:
+  kind: code
+  label: Selection
+  ref: crates/panoptes-app/src/views/project/mod.rs

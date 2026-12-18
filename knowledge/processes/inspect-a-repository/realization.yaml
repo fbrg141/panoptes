@@ -1,0 +1,32 @@
+# Process · Inspect a repository · realization
+
+process: inspect-a-repository
+snapshot: { repo: fbrg141/panoptes, commit: d20f43da06ea892a9b3487dbd598338c22668adb }
+
+realizations:
+- id: T-repository-views
+  title: One repository's lanes, columns and file list
+  realizes: [V-repository-lanes, V-category-columns, V-scanned-files, R-one-source-node-per-file,
+    R-checks-keyed-by-command]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn check_graph }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub struct CheckKey }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/table.rs, symbol: pub(super) fn repository_table }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/table.rs, symbol: pub(super) fn files_list }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: fn a_check_seen_twice_in_one_file_has_one_edge_and_one_caption }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn the_selected_repository_shows_three_lanes_of_sources_checks_and_triggers }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn the_board_header_lists_every_scanned_file_when_opened }
+
+- id: T-selection
+  title: The detail panel's selection
+  realizes: [LC-detail-selection.select, LC-detail-selection.switch, LC-detail-selection.clear,
+    S-selection-lights-its-path, S-another-repository-drops-the-selection, R-selection-lights-its-path,
+    R-detail-says-when-hidden]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: enum Selection }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn lit_edges }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: fn a_selected_source_or_trigger_lights_the_path_through_its_checks }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn another_repository_clears_the_selection }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn the_detail_says_when_a_filter_hides_its_selection }
+
+notBuilt: []
