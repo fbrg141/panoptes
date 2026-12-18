@@ -3,10 +3,12 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
+use crate::optic::OpticState;
 use crate::theme::{FONT_MONO, FONT_SANS, Palette, PaletteExt as _};
 use crate::zoom::px;
 
@@ -47,8 +49,9 @@ pub const RADIUS_SM: f32 = 4.;
 pub const RADIUS_MD: f32 = 6.;
 pub const RADIUS_LG: f32 = 8.;
 
-/// The type scale, as style shorthands. Text is the system font; commands,
-/// paths and code are the system monospace font.
+/// The type scale, as style shorthands. The chrome (labels, controls,
+/// counts, commands and paths) is IBM Plex Mono; titles and sentences meant
+/// to be read are Inter.
 pub trait Type: Styled + Sized {
     fn type_style(self, family: &'static str, size: f32, line: f32, weight: FontWeight) -> Self {
         self.font_family(family)
@@ -63,20 +66,20 @@ pub trait Type: Styled + Sized {
         self.type_style(FONT_SANS, 14., 20., FontWeight::SEMIBOLD)
     }
     fn t_body(self) -> Self {
-        self.type_style(FONT_SANS, 13., 20., FontWeight::NORMAL)
+        self.type_style(FONT_MONO, 12.5, 20., FontWeight::NORMAL)
     }
     fn t_body_strong(self) -> Self {
-        self.type_style(FONT_SANS, 13., 20., FontWeight::MEDIUM)
+        self.type_style(FONT_MONO, 12.5, 20., FontWeight::MEDIUM)
     }
     fn t_label(self) -> Self {
-        self.type_style(FONT_SANS, 12., 16., FontWeight::MEDIUM)
+        self.type_style(FONT_MONO, 12., 16., FontWeight::MEDIUM)
     }
     fn t_small(self) -> Self {
-        self.type_style(FONT_SANS, 12., 16., FontWeight::NORMAL)
+        self.type_style(FONT_MONO, 11.5, 16., FontWeight::NORMAL)
     }
     /// Caption: uppercase is the caller's, as GPUI has no text transform.
     fn t_caption(self) -> Self {
-        self.type_style(FONT_SANS, 11., 14., FontWeight::MEDIUM)
+        self.type_style(FONT_MONO, 11., 14., FontWeight::NORMAL)
     }
     /// The welcome headline.
     fn t_hero(self) -> Self {
@@ -193,6 +196,45 @@ impl Element for Icon {
     }
 }
 
+// --- Optic -----------------------------------------------------------------
+
+thread_local! {
+    /// Rasterised optics, by state, pixel size and appearance, so each is
+    /// drawn once. GPUI draws on one thread.
+    static OPTICS: std::cell::RefCell<HashMap<(OpticState, u32, bool), Arc<Image>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// The pixels per point optics are drawn at: enough for a Retina display.
+const OPTIC_SCALE: f32 = 2.;
+
+/// The optic for `state`, `size` points wide, drawn on the window's ground.
+/// It is a still frame: the watchroom has nothing that runs.
+pub fn optic(name: &'static str, state: OpticState, size: f32, p: &Palette) -> Div {
+    let scale = OPTIC_SCALE * crate::zoom::zoom();
+    let side = (size * scale).round().max(4.) as u32;
+    let ground = p.optic_ground();
+    let image = OPTICS.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry((state, side, p.dark))
+            .or_insert_with(|| {
+                let raster =
+                    crate::optic::raster(state, side, scale, crate::optic::STILL_TIME, ground);
+                Arc::new(Image::from_bytes(
+                    ImageFormat::Bmp,
+                    crate::optic::bmp(&raster),
+                ))
+            })
+            .clone()
+    });
+    div()
+        .debug_selector(move || format!("optic-{name}"))
+        .flex_none()
+        .size(px(size))
+        .child(img(ImageSource::Image(image)).size(px(size)))
+}
+
 // --- Kbd -------------------------------------------------------------------
 
 /// The keys of a shortcut, one small cap each.
@@ -217,7 +259,7 @@ fn kbd_in(keys: &[&str], ink: Hsla, border: Hsla) -> Div {
             .border_color(border)
             .rounded(px(3.))
             .text_color(ink)
-            .font_family(FONT_SANS)
+            .font_family(FONT_MONO)
             .text_size(px(11.))
             .line_height(px(15.))
             .child(k.to_string())
@@ -340,11 +382,11 @@ impl RenderOnce for Button {
             ),
             Variant::Secondary => (
                 transparent_black(),
-                p.ink_muted,
-                transparent_black(),
+                p.ink,
+                p.line_strong,
                 p.surface_raised,
                 p.ink,
-                transparent_black(),
+                p.line_strong,
             ),
             Variant::Ghost => (
                 transparent_black(),
@@ -372,10 +414,10 @@ impl RenderOnce for Button {
             .h(px(height))
             .border_1()
             .border_color(border)
-            .rounded(px(RADIUS_MD))
+            .rounded(px(RADIUS_SM))
             .bg(bg)
             .text_color(ink)
-            .font_family(FONT_SANS)
+            .font_family(FONT_MONO)
             .font_weight(FontWeight::NORMAL)
             .text_size(px(font))
             .line_height(px(18.))
@@ -530,7 +572,7 @@ pub fn input_frame(state: FieldState, p: &Palette) -> Div {
         .gap(px(8.))
         .min_h(px(CONTROL))
         .px(px(8.))
-        .bg(p.surface_raised)
+        .bg(p.surface)
         .border_1()
         .border_color(if state.error {
             p.error

@@ -1,14 +1,16 @@
-//! The app's colours and fonts: neutral greys, the system fonts and the
-//! system's light or dark appearance. No colours or type of its own.
+//! The app's colours and fonts: the lean mono look. Black and bone, IBM
+//! Plex Mono for the chrome and Inter for prose; blue only for the
+//! selection bar and the one primary action, red only for failure. It
+//! follows the system's light or dark appearance.
 
 use crate::zoom::px;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
-/// The platform's interface font.
-pub const FONT_SANS: &str = ".SystemUIFont";
-/// The platform's monospace font, for commands and paths.
-pub const FONT_MONO: &str = "Menlo";
+/// Prose: titles, headlines and sentences meant to be read.
+pub const FONT_SANS: &str = "Inter";
+/// The chrome: labels, controls, counts, commands and paths.
+pub const FONT_MONO: &str = "IBM Plex Mono";
 
 /// The colours the app's screens use.
 #[derive(Debug, Clone, Copy)]
@@ -50,55 +52,64 @@ impl Palette {
         if dark {
             Self {
                 dark,
-                bg: hex("#1E1E1E"),
-                surface: hex("#252525"),
-                surface_raised: hex("#2E2E2E"),
-                surface_overlay: hex("#333333"),
-                line: hex("#3A3A3A"),
-                line_strong: hex("#4A4A4A"),
-                ink: hex("#E6E6E6"),
-                ink_muted: hex("#A0A0A0"),
-                ink_faint: hex("#707070"),
-                primary: hex("#0A84FF"),
-                primary_hover: hex("#3395FF"),
-                on_primary: hex("#FFFFFF"),
-                focus: hex("#0A84FF"),
-                link: hex("#409CFF"),
-                on_focus: hex("#FFFFFF"),
-                selection: hex("#0A84FF40"),
-                running: hex("#30D158"),
-                waiting: hex("#FFD60A"),
-                error: hex("#FF453A"),
-                done: hex("#30D158"),
-                scrim: hex("#00000080"),
-                shadow: hex("#00000080"),
+                bg: hex("#000000"),
+                surface: hex("#0A0A0A"),
+                surface_raised: hex("#161616"),
+                surface_overlay: hex("#1C1C1C"),
+                line: hex("#1F1F1F"),
+                line_strong: hex("#34322F"),
+                ink: hex("#F1EDE4"),
+                ink_muted: hex("#9A968D"),
+                ink_faint: hex("#6E6A63"),
+                primary: hex("#2A38FF"),
+                primary_hover: hex("#4652FF"),
+                on_primary: hex("#F1EDE4"),
+                focus: hex("#F1EDE4"),
+                link: hex("#8A93FF"),
+                on_focus: hex("#000000"),
+                selection: hex("#2A38FF59"),
+                running: hex("#F1EDE4"),
+                waiting: hex("#9A968D"),
+                error: hex("#F2453A"),
+                done: hex("#F1EDE4"),
+                scrim: hex("#000000B3"),
+                shadow: hex("#00000099"),
             }
         } else {
             Self {
                 dark,
-                bg: hex("#FFFFFF"),
-                surface: hex("#F5F5F5"),
-                surface_raised: hex("#EBEBEB"),
-                surface_overlay: hex("#FFFFFF"),
-                line: hex("#E0E0E0"),
-                line_strong: hex("#C8C8C8"),
-                ink: hex("#1D1D1F"),
-                ink_muted: hex("#6E6E73"),
-                ink_faint: hex("#9A9AA0"),
-                primary: hex("#007AFF"),
-                primary_hover: hex("#0066D6"),
-                on_primary: hex("#FFFFFF"),
-                focus: hex("#007AFF"),
-                link: hex("#0066D6"),
-                on_focus: hex("#FFFFFF"),
-                selection: hex("#007AFF33"),
-                running: hex("#28A745"),
-                waiting: hex("#B58100"),
-                error: hex("#D70015"),
-                done: hex("#28A745"),
-                scrim: hex("#00000040"),
-                shadow: hex("#00000033"),
+                bg: hex("#F1EDE4"),
+                surface: hex("#EBE6DB"),
+                surface_raised: hex("#E1DACD"),
+                surface_overlay: hex("#F7F4EE"),
+                line: hex("#DAD3C5"),
+                line_strong: hex("#C2BAAA"),
+                ink: hex("#0B0B0A"),
+                ink_muted: hex("#58544D"),
+                ink_faint: hex("#857F75"),
+                primary: hex("#2A38FF"),
+                primary_hover: hex("#1F2BD9"),
+                on_primary: hex("#F1EDE4"),
+                focus: hex("#0B0B0A"),
+                link: hex("#2A38FF"),
+                on_focus: hex("#F1EDE4"),
+                selection: hex("#2A38FF40"),
+                running: hex("#0B0B0A"),
+                waiting: hex("#58544D"),
+                error: hex("#C8352B"),
+                done: hex("#0B0B0A"),
+                scrim: hex("#0000004D"),
+                shadow: hex("#00000026"),
             }
+        }
+    }
+
+    /// The ground an optic is drawn on in this appearance.
+    pub fn optic_ground(&self) -> crate::optic::Ground {
+        let bg = self.bg.to_rgb();
+        crate::optic::Ground {
+            bg: [bg.r, bg.g, bg.b],
+            light: !self.dark,
         }
     }
 
@@ -139,8 +150,34 @@ impl PaletteExt for App {
 /// inputs, scrollbars and text views match. `dark_mode` overrides the
 /// system appearance, for tests.
 pub fn init(cx: &mut App, dark_mode: Option<bool>) {
+    load_fonts(cx);
     let dark = dark_mode.unwrap_or_else(|| is_dark(cx.window_appearance()));
     apply(dark, cx);
+}
+
+/// Registers the bundled fonts (both SIL Open Font License, see
+/// `assets/fonts`).
+fn load_fonts(cx: &mut App) {
+    let fonts: Vec<std::borrow::Cow<'static, [u8]>> = vec![
+        include_bytes!("../assets/fonts/inter-latin-400-normal.ttf")
+            .as_slice()
+            .into(),
+        include_bytes!("../assets/fonts/inter-latin-500-normal.ttf")
+            .as_slice()
+            .into(),
+        include_bytes!("../assets/fonts/inter-latin-600-normal.ttf")
+            .as_slice()
+            .into(),
+        include_bytes!("../assets/fonts/ibm-plex-mono-latin-400-normal.ttf")
+            .as_slice()
+            .into(),
+        include_bytes!("../assets/fonts/ibm-plex-mono-latin-500-normal.ttf")
+            .as_slice()
+            .into(),
+    ];
+    if let Err(error) = cx.text_system().add_fonts(fonts) {
+        eprintln!("Could not load the bundled fonts: {error:#}");
+    }
 }
 
 /// Whether a window appearance is a dark one.
@@ -213,7 +250,7 @@ pub fn apply(dark: bool, cx: &mut App) {
         c.warning_foreground = p.bg;
         c.info = p.running;
         c.info_foreground = p.bg;
-        theme.font_family = FONT_SANS.into();
+        theme.font_family = FONT_MONO.into();
         theme.font_size = px(13.);
         theme.mono_font_family = FONT_MONO.into();
         theme.mono_font_size = px(12.5);

@@ -25,12 +25,13 @@ app with a GPUI UI;
 - **The contracts are frozen.** `panoptes-core/src/model.rs`,
   `panoptes-app/src/state.rs` and `panoptes_core::checks::normalize_command`
   change only through the integrator, never in a task branch.
-- **No visual identity.** Panoptes uses system fonts, neutral greys that
-  follow the system appearance, and no logo or brand colours
-  ([why](docs/decisions.md#no-visual-identity)). Use the components in
+- **The lean mono look.** Black and bone, IBM Plex Mono for the chrome
+  and Inter for prose, blue only for the selection bar and the one primary
+  action, red only for failure, and the optic as the status mark
+  ([why](docs/decisions.md#the-lean-mono-look)). Use the components in
   `ds.rs` first, then the palette in `theme.rs` and the type scale. No raw
-  colours and no emoji. Sizes go through `crate::zoom::px`, so the window
-  zooms.
+  colours outside `theme.rs` and `optic.rs`, and no emoji. Sizes go through
+  `crate::zoom::px`, so the window zooms.
 - Logic goes where it can be tested without a window: the adapter, core,
   the app's store or a view's pure functions. Keep rendering thin.
 - Add or update a test with every behaviour change. Test against `fixtures/`

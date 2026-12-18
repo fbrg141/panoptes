@@ -87,7 +87,7 @@ impl ProjectPageView {
         }
         div()
             .debug_selector(|| "project-search".into())
-            .w(px(280.))
+            .w(px(340.))
             .child(frame)
     }
 
@@ -97,8 +97,9 @@ impl ProjectPageView {
         let selector = key.clone();
         let id = SharedString::from(selector.clone());
         let selected = self.mode == mode;
+        // The chosen mode is inverted: ink ground, bone type.
         let (bg, border, ink) = if selected {
-            (p.surface_raised, p.ink_faint, p.ink)
+            (p.ink, p.ink, p.bg)
         } else {
             (transparent_black(), p.line, p.ink_muted)
         };
@@ -117,7 +118,9 @@ impl ProjectPageView {
             .rounded(px(RADIUS_SM))
             .bg(bg)
             .text_color(ink)
-            .hover(move |s| s.border_color(hover_border).text_color(hover_ink))
+            .when(!selected, |chip| {
+                chip.hover(move |s| s.border_color(hover_border).text_color(hover_ink))
+            })
             .child(div().t_small().child(text(mode_label(mode))));
         interactive(
             chip,
@@ -181,7 +184,7 @@ impl ProjectPageView {
         let id = SharedString::from(selector.clone());
         let selected = self.triggers.contains(&trigger);
         let (bg, border, ink) = if selected {
-            (p.surface_raised, p.ink_faint, p.ink)
+            (transparent_black(), p.ink, p.ink)
         } else {
             (transparent_black(), p.line, p.ink_muted)
         };

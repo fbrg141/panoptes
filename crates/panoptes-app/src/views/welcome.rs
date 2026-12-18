@@ -3,7 +3,8 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::ds::{Button, Type as _};
+use crate::ds::{Button, Type as _, optic};
+use crate::optic::OpticState;
 use crate::state::{Action, Dispatch};
 use crate::theme::PaletteExt as _;
 use crate::zoom::px;
@@ -11,6 +12,9 @@ use crate::zoom::px;
 /// What the hero explains.
 pub const PARAGRAPH: &str = "A project is the folders your agents work in. The checks each \
 repository runs on itself show up here. Panoptes only reads them, it never changes anything.";
+
+/// The hero's optic, in points.
+pub const HERO_OPTIC: f32 = 88.;
 
 /// The hero's headline: start one when there are none, else pick one.
 pub fn headline(has_projects: bool) -> &'static str {
@@ -35,6 +39,12 @@ pub fn welcome(has_projects: bool, dispatch: Dispatch, cx: &App) -> Div {
                 .flex()
                 .flex_col()
                 .items_center()
+                .child(div().mb(px(20.)).child(optic(
+                    "welcome",
+                    OpticState::Running,
+                    HERO_OPTIC,
+                    p,
+                )))
                 .child(
                     div()
                         .mb(px(6.))

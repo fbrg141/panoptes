@@ -640,8 +640,9 @@ fn git_badge(p: &Palette) -> Div {
         .flex_none()
         .px(px(6.))
         .rounded(px(3.))
-        .bg(p.ink)
-        .text_color(p.bg)
+        .border_1()
+        .border_color(p.line_strong)
+        .text_color(p.ink_faint)
         .t_code_sm()
         .child("git")
 }

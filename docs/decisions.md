@@ -5,6 +5,33 @@ record the change here. Entries marked superseded describe the product before
 the [watchroom pivot](#read-do-not-drive-the-watchroom); they stay for their
 reasons, and the code they describe is readable at the `pre-pivot` tag.
 
+## The lean mono look
+
+*Decided 2026-12-18. Supersedes [No visual identity](#no-visual-identity).*
+
+Panoptes gets the look settled on 2026-12-03 back, sized to the watchroom:
+black and bone, IBM Plex Mono for the chrome and Inter for prose, and the
+optic as the one status mark.
+
+- **Palette.** Black `#000000` and bone `#F1EDE4`, with greys between them;
+  the light appearance inverts the two. Blue `#2A38FF` only for the selection
+  bar (2 px, at the left of the selected row or node) and the one primary
+  action on a screen. Red `#F2453A` (`#C8352B` on bone) only for failure.
+  Everything lives in `theme.rs`.
+- **Type.** IBM Plex Mono for labels, controls, counts, commands and paths;
+  Inter for titles and sentences meant to be read. Both are bundled under the
+  SIL Open Font License (`crates/panoptes-app/assets/fonts`, licences beside
+  them); Inter is subset to Latin.
+- **The optic.** A sphere of contour lines in five states (running, waiting,
+  idle, done, failed), ported from the reference shader to the CPU in
+  `optic.rs`, because GPUI has no custom shaders. Each optic is drawn once
+  per state, size and appearance and cached. The watchroom uses two states: a
+  repository is *done* once it was scanned and *idle* until then; the welcome
+  hero shows a still *running* optic. An optic never says a check passed.
+- **Why now.** The owner asked for it after seeing the screens in this
+  language side by side with the plain look.
+- **Still out.** The logo, the app icon and the branded .dmg stay removed.
+
 ## No session integration for now
 
 *Decided 2026-12-09. Narrows [Read, do not drive: the
@@ -29,7 +56,8 @@ repository's check board.
 
 ## No visual identity
 
-*Decided 2026-12-09.*
+*Decided 2026-12-09. Superseded 2026-12-18 by [The lean mono
+look](#the-lean-mono-look).*
 
 Panoptes is a tool for its owner's daily work first, so it carries no brand.
 The logo, the optic, the custom palette and fonts, the app icon and the

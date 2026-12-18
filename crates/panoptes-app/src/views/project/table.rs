@@ -116,31 +116,45 @@ impl ProjectPageView {
             .w(px(ROW_NAME_WIDTH))
             .flex_none()
             .flex()
-            .flex_col()
+            .items_center()
+            .gap(px(8.))
             .px(px(6.))
             .py(px(2.))
             .rounded(px(RADIUS_XS))
             .hover(move |s| s.bg(hover))
-            .child(
-                div()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .t_body_strong()
-                    .text_color(p.ink)
-                    .child(text(row.name.clone())),
-            )
-            .child(
-                div()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .t_caption()
-                    .text_color(p.ink_faint)
-                    .child(text(if row.scanned {
-                        row.repo.display().to_string()
-                    } else {
-                        "not scanned yet".to_string()
-                    })),
-            );
+            .child(optic(
+                "matrix",
+                OpticState::for_scan(row.scanned),
+                OPTIC_ROW,
+                p,
+            ));
+        let name = name.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .t_body_strong()
+                        .text_color(p.ink)
+                        .child(text(row.name.clone())),
+                )
+                .child(
+                    div()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .t_caption()
+                        .text_color(p.ink_faint)
+                        .child(text(if row.scanned {
+                            row.repo.display().to_string()
+                        } else {
+                            "not scanned yet".to_string()
+                        })),
+                ),
+        );
         let mut line = div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector)
