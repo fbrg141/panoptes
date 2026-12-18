@@ -1,0 +1,250 @@
+# Process · Explore a project
+# From opening a project's page to seeing which repositories check what, and where a kind of check is missing.
+
+id: explore-a-project
+title: Explore a project
+
+trigger:
+  text: A project's page is shown - the user picks it, creates it, or it is the first project at launch.
+  status: as-built
+  source: { kind: code, label: Screen::Project, ref: crates/panoptes-app/src/state.rs }
+
+end:
+  text: The user opens one repository, or shows another project or screen. Showing another project starts its page
+    from the graph with nothing narrowed.
+  status: as-built
+  source: { kind: code, label: ProjectPageView::set_page, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+uses:
+  systems: [SR-panoptes-memory]
+  objects: [E-project, E-repository, E-check-board, E-check, E-check-source, E-page-view, E-detail-selection,
+    E-repository-filter]
+  links: [L-repository-board, L-board-check, L-page-view-project, L-page-view-selection, L-page-view-repository]
+  actions: [AC-select-project, AC-select-repository, AC-search-checks, AC-toggle-trigger, AC-clear-triggers,
+    AC-choose-category, AC-clear-category, AC-clear-filters, AC-switch-mode, AC-select-detail, AC-close-detail,
+    AC-open-cell, AC-press-escape, AC-filter-repositories]
+
+actors:
+- id: A-explorer
+  title: The user, exploring
+  description: The user looking at a project's page. Same person as A-user; nothing here changes anything outside
+    Panoptes.
+  permissions: [P-browse]
+  status: as-built
+  source: { kind: code, label: ProjectPageView, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+capabilities:
+- id: C-explore
+  title: Explore
+  actors: [A-explorer]
+  requires: [P-browse]
+  actions: [AC-search-checks, AC-toggle-trigger, AC-clear-triggers, AC-choose-category, AC-clear-category,
+    AC-clear-filters, AC-switch-mode, AC-select-detail, AC-close-detail, AC-open-cell, AC-press-escape,
+    AC-select-repository]
+  status: as-built
+  source: { kind: code, label: ProjectPageView, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+views:
+- id: V-overview-graph
+  title: Every repository, as a graph
+  actor: A-explorer
+  shows: Each repository linked to the categories it has checks in, one edge and count per category, with the same
+    repositories as a compact list under it. A selected repository or category lights its edges.
+  actions: [AC-select-repository, AC-choose-category]
+  status: as-built
+  source: { kind: code, label: overview_graph, ref: crates/panoptes-app/src/project_graph.rs }
+- id: V-matrix
+  title: Every repository, as a table
+  actor: A-explorer
+  shows: A row per repository and a column per category, each cell a count, a dash where the repository has no such
+    check, or a question mark where it was not scanned. The table scrolls sideways and keeps its columns.
+  actions: [AC-select-detail, AC-choose-category, AC-open-cell, AC-select-repository]
+  status: as-built
+  source: { kind: code, label: matrix, ref: crates/panoptes-app/src/project_graph.rs }
+- id: V-filters
+  title: The filters
+  actor: A-explorer
+  shows: The search, the Graph and Table toggle, a chip per trigger with how many checks carry it, the category kept,
+    and "N of M checks" with a way to clear the filters.
+  actions: [AC-search-checks, AC-switch-mode, AC-toggle-trigger, AC-clear-triggers, AC-clear-category,
+    AC-clear-filters]
+  status: as-built
+  source: { kind: code, label: The filters, ref: crates/panoptes-app/src/views/project/filters.rs }
+
+paths:
+- id: PA-spot-a-gap
+  title: Spot a gap across repositories
+  status: as-built
+  source: { kind: code, label: the_table_shows_a_row_per_repository_and_a_column_per_category, ref: crates/panoptes-app/src/views/project/tests.rs }
+  steps:
+  - { view: V-project-page, text: The page opens on the graph of every repository. }
+  - { action: AC-switch-mode, text: The user switches to the table. }
+  - { view: V-matrix, text: A dash shows a repository with no check of a category. }
+  - { action: AC-open-cell, text: The user opens a cell to see that repository's checks of the category. }
+  - { sync: S-cell-opens-repository-with-category, text: The repository is shown alone, its category kept and described. }
+
+- id: PA-narrow-the-page
+  title: Narrow the page
+  status: as-built
+  source: { kind: code, label: the_filter_narrows_the_page_and_shows_n_of_total, ref: crates/panoptes-app/src/views/project/tests.rs }
+  steps:
+  - { action: AC-search-checks, text: The user searches. }
+  - { action: AC-toggle-trigger, text: The user turns on a trigger chip. }
+  - { action: AC-choose-category, text: The user keeps one category. }
+  - { sync: S-filters-narrow-every-view, text: Every view and count shows only what is kept. }
+  - { view: V-filters, text: The line says how many of the project's checks are left. }
+  - { action: AC-press-escape, text: Escape steps back one filter at a time. }
+
+- id: PA-read-a-repository-row
+  title: Read one repository's counts
+  status: as-built
+  source: { kind: code, label: a_matrix_row_name_shows_the_repository_counts, ref: crates/panoptes-app/src/views/project/tests.rs }
+  steps:
+  - { view: V-matrix, text: The user sees the table. }
+  - { action: AC-select-detail, text: The user picks a row's name. }
+  - { view: V-detail, text: The detail gives the repository's counts without leaving the table. }
+
+synchronizations:
+- id: S-filters-narrow-every-view
+  title: The filters narrow every view
+  when: { actions: [AC-search-checks, AC-toggle-trigger, AC-choose-category, AC-clear-filters], text: The filters change. }
+  then:
+  - { effect: The graphs, the table, the trigger chip counts, the category counts and the "N of M checks" line all
+      follow the same filters. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: visible_checks, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: S-category-is-selected-when-kept
+  title: Keeping a category selects it
+  when: { action: AC-choose-category, text: The user keeps a category. }
+  then:
+  - { move: LC-detail-selection.select, text: The category is selected and described. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: choose_category, ref: crates/panoptes-app/src/views/project/mod.rs }
+  questions: [Q-one-click-many-changes]
+
+- id: S-dropping-a-category-drops-its-selection
+  title: Dropping a category drops its selection
+  when: { actions: [AC-choose-category, AC-clear-category, AC-clear-filters], text: The category is no longer kept. }
+  then:
+  - { move: LC-detail-selection.clear, text: A selected category is no longer selected. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: clear_category, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: S-cell-opens-repository-with-category
+  title: A cell opens its repository with its category
+  when: { action: AC-open-cell, text: The user opens a table cell. }
+  then:
+  - { action: AC-select-repository, text: The page shows that repository alone. }
+  - { move: LC-detail-selection.select, text: The cell's category is kept and selected, and stays on the page that lands. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: open_cell, ref: crates/panoptes-app/src/views/project/mod.rs }
+  questions: [Q-one-click-many-changes]
+
+- id: S-another-project-resets-the-view
+  title: Another project starts a fresh view
+  when: { action: AC-select-project, text: Another project's page is shown. }
+  then:
+  - { effect: The page view goes back to the graph, with no search, chips, category, selection or open file list. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: ProjectPageView::set_page, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: S-escape-takes-one-step
+  title: Escape takes one step
+  when: { action: AC-press-escape, text: The user presses Escape. }
+  then:
+  - { move: LC-project.cancel-remove, text: First, a pending removal is cancelled. }
+  - { effect: Else the sidebar filter is emptied; else the page's search; }
+  - { move: LC-detail-selection.clear, text: else the detail panel closes; }
+  - { effect: else the other filters are cleared; else an open file list closes; }
+  - { action: AC-select-project, text: else a repository shown alone goes back to every repository. }
+  from: A-explorer
+  to: A-explorer
+  status: as-built
+  source: { kind: code, label: escape_step, ref: crates/panoptes-app/src/workspace.rs }
+
+rules:
+- id: R-page-view-belongs-to-one-project
+  title: A page view belongs to one project
+  text: The page view survives every poll while the same project is shown, and is cleared when another project is.
+  scope: [E-page-view, E-project]
+  status: as-built
+  source: { kind: code, label: ProjectPageView::set_page, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: R-filters-narrow-every-view
+  title: One set of filters for the whole page
+  text: The search, the trigger chips and the category narrow every view and every count on the page in the same way.
+  scope: [E-page-view]
+  status: as-built
+  source: { kind: code, label: Filters, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: R-trigger-chips-keep-any
+  title: Trigger chips keep any of them
+  text: With several chips on, a check is kept when it carries any one of their triggers; with none on, every check.
+  scope: [E-page-view, E-check]
+  status: as-built
+  source: { kind: code, label: Filters::keeps_check, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: R-search-reads-repositories-checks-and-sources
+  title: What the search reads
+  text: The search keeps a check when the repository's path, the check's name, command or description, or one of its
+    source files holds the text, ignoring case; a repository the search names keeps all its checks.
+  scope: [E-page-view, E-check, E-check-source, E-repository]
+  status: as-built
+  source: { kind: code, label: Filters::keeps_check_text, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: R-table-rows-the-filters-can-speak-for
+  title: Which rows the table keeps
+  text: The trigger and category filters drop only a repository whose checks they all exclude; a repository never
+    scanned, or scanned with no checks, stays. The search also drops the rows it does not name and keeps nothing of.
+  scope: [E-repository, E-page-view]
+  status: as-built
+  source: { kind: code, label: matrix, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: R-graphs-are-stable
+  title: The same page draws the same picture
+  text: Graph positions are fixed and every order is sorted, so the same page always draws the same graph.
+  scope: [E-check-board]
+  status: as-built
+  source: { kind: code, label: The project page's models, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: R-escape-undoes-one-thing
+  title: Escape undoes one thing
+  text: A press of Escape never undoes two things at once, and follows a fixed order.
+  scope: [E-page-view, E-detail-selection, E-repository-filter, E-project]
+  status: as-built
+  source: { kind: code, label: escape_step, ref: crates/panoptes-app/src/workspace.rs }
+
+- id: R-everything-by-keyboard
+  title: Nothing is mouse-only
+  text: Every node, card, cell and control is a tab stop, and Enter or Space does what a click does.
+  scope: [E-page-view]
+  status: as-built
+  source: { kind: code, label: interactive, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+questions:
+- id: Q-purpose-of-view-state
+  title: What the page view, the selection and the sidebar filter are for
+  question: What is each of the page view, the detail selection and the sidebar's repository filter for, in the
+    user's words?
+  about: [E-page-view, E-detail-selection, E-repository-filter]
+  why: No decision names them; the code only says what they hold and how they reset.
+  status: needs-decision
+
+- id: Q-two-searches
+  title: Two searches
+  question: Should the sidebar's repository filter and the page's search know about each other?
+  about: [E-repository-filter, E-page-view, AC-filter-repositories, AC-search-checks]
+  why: Both match repository paths without case, but each narrows only its own side, Escape clears them one at a
+    time, and no decision says whether that is meant.
+  status: needs-decision

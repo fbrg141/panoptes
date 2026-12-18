@@ -1,0 +1,20 @@
+# Process · Find a repository · realization
+
+process: find-a-repository
+snapshot: { repo: fbrg141/panoptes, commit: d20f43da06ea892a9b3487dbd598338c22668adb }
+
+realizations:
+- id: T-sidebar
+  title: The sidebar's filter, rows and folder tree
+  realizes: [A-finder, C-find, S-all-repositories-empties-the-filter, R-repository-filter-matches-name-or-path,
+    R-selected-repository-marked-once]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: pub fn matches_repository }
+  - { repo: panoptes, path: crates/panoptes-app/src/ui.rs, symbol: '"cmd-p"' }
+  - { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: pub fn effective_selected }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: fn the_filter_shows_only_matching_repositories }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: fn a_filter_with_no_match_keeps_the_headers_and_says_so }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: fn clicking_all_repositories_clears_the_query_and_selects_the_project }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: fn another_projects_same_repository_is_never_marked_selected }
+
+notBuilt: []

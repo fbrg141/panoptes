@@ -1,0 +1,33 @@
+# Ontology · object type · Window look
+
+id: E-window-look
+title: Window look
+owner: SR-macos-appearance
+description: How the window is drawn - dark or light, and at what zoom.
+purpose:
+  text: Black and bone, following the system's light or dark appearance, with blue only for the selection bar and
+    the one primary action and red only for failure.
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: The lean mono look (2026-12-18)'
+    ref: docs/decisions.md#the-lean-mono-look
+operationalPrinciples:
+- text: If the user switches macOS between light and dark, Panoptes redraws in the matching palette at once.
+  status: as-built
+  basis:
+  - AC-follow-appearance
+identity:
+  key:
+  - window
+  description: One for the window.
+properties:
+- name: dark
+  meaning: Whether the dark palette is used; follows the system.
+- name: zoom
+  meaning: The scale every size is drawn at, from half to double in tenths; 1 at launch.
+status: as-built
+source:
+  kind: code
+  label: Palette, zoom
+  ref: crates/panoptes-app/src/theme.rs

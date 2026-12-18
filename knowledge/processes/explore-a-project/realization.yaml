@@ -1,0 +1,55 @@
+# Process · Explore a project · realization
+
+process: explore-a-project
+snapshot: { repo: fbrg141/panoptes, commit: d20f43da06ea892a9b3487dbd598338c22668adb }
+
+realizations:
+- id: T-page-view
+  title: The project page keeps its own view state
+  realizes: [A-explorer, C-explore, S-another-project-resets-the-view, R-page-view-belongs-to-one-project,
+    R-everything-by-keyboard]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: pub fn set_page }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: fn interactive }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn the_page_keeps_its_state_across_pages_of_one_project_and_resets_on_another }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn every_control_the_page_draws_can_take_the_focus }
+
+- id: T-filters
+  title: One set of filters drives every view
+  realizes: [V-filters, S-filters-narrow-every-view, R-filters-narrow-every-view, R-trigger-chips-keep-any,
+    R-search-reads-repositories-checks-and-sources]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub struct Filters }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn visible_checks }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn trigger_counts }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: fn the_text_query_matches_repositories_checks_and_sources }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: fn the_filters_narrow_by_category_and_trigger_together }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn the_search_narrows_every_view_and_clears }
+
+- id: T-category
+  title: A category is kept and selected together
+  realizes: [S-category-is-selected-when-kept, S-dropping-a-category-drops-its-selection,
+    S-cell-opens-repository-with-category]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: fn choose_category }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: fn open_cell }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn a_category_is_set_and_cleared_from_every_surface_that_shows_it }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/tests.rs, symbol: fn a_repository_page_keeps_the_category_a_matrix_cell_opened_it_with }
+
+- id: T-overview-and-matrix
+  title: The graph and the table of every repository
+  realizes: [V-overview-graph, V-matrix, R-table-rows-the-filters-can-speak-for, R-graphs-are-stable]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn overview_graph }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub fn matrix }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: fn trigger_and_category_filters_drop_scanned_repositories_with_nothing_kept }
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: fn the_overview_graph_is_the_same_for_the_same_page }
+
+- id: T-escape
+  title: Escape takes one step
+  realizes: [S-escape-takes-one-step, R-escape-undoes-one-thing]
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: pub enum EscapeStep }
+  - { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: fn escape_takes_one_step_at_a_time_in_precedence_order }
+
+notBuilt: []

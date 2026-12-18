@@ -67,3 +67,36 @@ links:
     several commands.
   status: as-built
   source: { kind: code, label: Check.sources, ref: crates/panoptes-core/src/model.rs }
+
+- id: L-page-view-project
+  title: A page view looks at a project
+  from: E-page-view
+  name: looks at
+  to: E-project
+  cardinality: one
+  inverse: { name: looked at by, cardinality: zero or one }
+  meaning: The project whose page the view belongs to; another project's page starts a fresh view.
+  status: as-built
+  source: { kind: code, label: ProjectPageView.project, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: L-page-view-selection
+  title: A page view has a selection
+  from: E-page-view
+  name: has selected
+  to: E-detail-selection
+  cardinality: zero or one
+  inverse: { name: selected in, cardinality: one }
+  meaning: What the detail panel describes, if anything.
+  status: as-built
+  source: { kind: code, label: ProjectPageView.selection, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: L-page-view-repository
+  title: A page view may be narrowed to one repository
+  from: E-page-view
+  name: shows only
+  to: E-repository
+  cardinality: zero or one
+  inverse: { name: shown alone in, cardinality: many }
+  meaning: The repository the page shows on its own, or none for every repository.
+  status: as-built
+  source: { kind: code, label: ProjectPage.selected_repo, ref: crates/panoptes-app/src/state.rs }

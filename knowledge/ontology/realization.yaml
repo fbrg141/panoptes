@@ -32,6 +32,11 @@ systems:
   - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: pub struct Poller }
   - { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: pub struct State }
 
+- system: SR-macos-appearance
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/main.rs, symbol: observe_window_appearance }
+  - { repo: panoptes, path: crates/panoptes-app/src/theme.rs, symbol: pub fn is_dark }
+
 objects:
 - entity: E-project
   class: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub struct Project }
@@ -92,6 +97,38 @@ objects:
     line: line
     note: note
 
+- entity: E-page-view
+  class: { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: pub struct ProjectPageView }
+  properties:
+    mode: mode
+    search: query
+    triggers kept: triggers
+    category kept: category
+    open file lists: files_open
+  members:
+  - property: mode
+    binding: { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: pub enum Mode }
+- entity: E-detail-selection
+  class: { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: enum Selection }
+  properties:
+    kind: Selection variant
+    target: Selection payload
+  members:
+  - property: target
+    binding: { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: pub struct CheckKey }
+- entity: E-repository-filter
+  class: { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: pub fn query }
+  members:
+  - property: text
+    binding: { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: pub fn matches_repository }
+- entity: E-window-look
+  class: { repo: panoptes, path: crates/panoptes-app/src/theme.rs, symbol: pub fn apply }
+  members:
+  - property: dark
+    binding: { repo: panoptes, path: crates/panoptes-app/src/theme.rs, symbol: pub fn is_dark }
+  - property: zoom
+    binding: { repo: panoptes, path: crates/panoptes-app/src/zoom.rs, symbol: pub fn zoom }
+
 links:
 - link: L-project-folder
   member: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: 'pub folders: Vec<PathBuf>' }
@@ -105,6 +142,13 @@ links:
   member: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: 'pub columns: Vec<(Category, Vec<Check>)>' }
 - link: L-check-source
   member: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: 'pub sources: Vec<SourceRef>' }
+
+- link: L-page-view-project
+  member: { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'project: Option<ProjectId>' }
+- link: L-page-view-selection
+  member: { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'selection: Selection' }
+- link: L-page-view-repository
+  member: { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: 'pub selected_repo: Option<PathBuf>' }
 
 actions:
 - action: AC-create-project
@@ -146,6 +190,54 @@ actions:
   - { repo: panoptes, path: crates/panoptes-core/src/checks/mod.rs, symbol: pub fn scan_repo }
   - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: pub fn build_board }
 
+- action: AC-search-checks
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/project_graph.rs, symbol: 'fn keeps_check_text' }
+- action: AC-toggle-trigger
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn toggle_trigger' }
+- action: AC-clear-triggers
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn clear_triggers' }
+- action: AC-choose-category
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn choose_category' }
+- action: AC-clear-category
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn clear_category' }
+- action: AC-clear-filters
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'pub fn clear_filters' }
+- action: AC-switch-mode
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn set_mode' }
+- action: AC-select-detail
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn select(' }
+- action: AC-close-detail
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'pub fn clear_selection' }
+- action: AC-open-cell
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn open_cell' }
+- action: AC-toggle-scanned-files
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/project/mod.rs, symbol: 'fn toggle_files' }
+- action: AC-press-escape
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: 'pub fn escape_step' }
+- action: AC-filter-repositories
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/views/sidebar.rs, symbol: 'pub fn focus_filter' }
+- action: AC-follow-appearance
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/main.rs, symbol: 'observe_window_appearance' }
+- action: AC-zoom
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/zoom.rs, symbol: 'pub fn change' }
+
 notBuilt:
 - item: AC-rename-project
   note: The project store can rename a project, but no action in the app reaches it (see Q-rename-project).
+- item: AC-zoom
+  note: The zoom code is built and tested, but no key, menu or setting calls zoom::change (see Q-zoom-unreachable).

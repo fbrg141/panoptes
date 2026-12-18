@@ -144,3 +144,203 @@ actions:
   links: [L-repository-board, L-board-check, L-check-source]
   status: as-built
   source: { kind: code, label: scan_repo, ref: crates/panoptes-core/src/checks/mod.rs }
+
+# --- Looking at a project ------------------------------------------------------------------------------------------
+
+- id: AC-search-checks
+  title: Search the page
+  performedBy: person
+  description: The user types in the page's search. It keeps the repositories whose path holds the text, with all
+    their checks, and the checks whose name, command, description or source file holds it.
+  parameters:
+  - { name: text, object: E-page-view, cardinality: one, meaning: The typed text. }
+  edits:
+  - { object: E-page-view, does: changes, what: Its search. }
+  links: []
+  status: as-built
+  source: { kind: code, label: Filters::keeps_check, ref: crates/panoptes-app/src/project_graph.rs }
+
+- id: AC-toggle-trigger
+  title: Turn a trigger chip on or off
+  performedBy: person
+  description: The user clicks a trigger chip. With chips on, a check is kept when it carries any of them.
+  parameters:
+  - { name: trigger, object: E-check, cardinality: one, meaning: One of the check triggers. }
+  edits:
+  - { object: E-page-view, does: changes, what: The triggers it keeps. }
+  links: []
+  status: as-built
+  source: { kind: code, label: toggle_trigger, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-clear-triggers
+  title: Keep every trigger again
+  performedBy: person
+  description: The user clears the trigger chips.
+  parameters: []
+  edits:
+  - { object: E-page-view, does: changes, what: It keeps every trigger. }
+  links: []
+  status: as-built
+  source: { kind: code, label: clear_triggers, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-choose-category
+  title: Keep one category
+  performedBy: person
+  description: The user picks a category node, a table column heading or a category in the filters. The page keeps
+    only that category and the detail panel describes it; picking it again drops both.
+  parameters:
+  - { name: category, object: E-check, cardinality: one, meaning: One of the check categories. }
+  edits:
+  - { object: E-page-view, does: changes, what: The category it keeps. }
+  - { object: E-detail-selection, does: changes, what: The category is selected, or no longer. }
+  links: [L-page-view-selection]
+  status: as-built
+  source: { kind: code, label: choose_category, ref: crates/panoptes-app/src/views/project/mod.rs }
+  questions: [Q-one-click-many-changes]
+
+- id: AC-clear-category
+  title: Keep every category again
+  performedBy: person
+  description: The user clears the category; a category selection goes with it.
+  parameters: []
+  edits:
+  - { object: E-page-view, does: changes, what: It keeps every category. }
+  - { object: E-detail-selection, does: removes, what: A selected category. }
+  links: [L-page-view-selection]
+  status: as-built
+  source: { kind: code, label: clear_category, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-clear-filters
+  title: Clear the filters
+  performedBy: person
+  description: The user clears every filter at once - the search, the trigger chips and the category.
+  parameters: []
+  edits:
+  - { object: E-page-view, does: changes, what: Nothing narrows it. }
+  - { object: E-detail-selection, does: removes, what: A selected category. }
+  links: [L-page-view-selection]
+  status: as-built
+  source: { kind: code, label: clear_filters, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-switch-mode
+  title: Switch between graph and table
+  performedBy: person
+  description: The user picks Graph or Table.
+  parameters:
+  - { name: mode, object: E-page-view, cardinality: one, meaning: Graph or table. }
+  edits:
+  - { object: E-page-view, does: changes, what: Its mode. }
+  links: []
+  status: as-built
+  source: { kind: code, label: set_mode, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-select-detail
+  title: Select something to read about
+  performedBy: person
+  description: The user picks a check card or node, a source node, a trigger node or a table row name; the detail
+    panel describes it. Picking the same thing again closes the panel.
+  parameters:
+  - { name: target, object: E-detail-selection, cardinality: one, meaning: The check, source, trigger or repository. }
+  edits:
+  - { object: E-detail-selection, does: creates, what: The new selection, replacing any other. }
+  links: [L-page-view-selection]
+  status: as-built
+  source: { kind: code, label: ProjectPageView::select, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-close-detail
+  title: Close the detail panel
+  performedBy: person
+  description: The user closes the detail panel.
+  parameters: []
+  edits:
+  - { object: E-detail-selection, does: removes, what: The selection. }
+  links: [L-page-view-selection]
+  status: as-built
+  source: { kind: code, label: clear_selection, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-open-cell
+  title: Open a table cell
+  performedBy: person
+  description: The user picks a cell of the repositories-by-category table. The page shows that repository alone,
+    keeps that category and describes it.
+  parameters:
+  - { name: repository, object: E-repository, cardinality: one, meaning: The cell's row. }
+  - { name: category, object: E-check, cardinality: one, meaning: The cell's column. }
+  edits:
+  - { object: E-page-view, does: changes, what: It keeps the category and shows the repository alone. }
+  - { object: E-detail-selection, does: creates, what: The category is selected. }
+  links: [L-page-view-repository, L-page-view-selection]
+  status: as-built
+  source: { kind: code, label: open_cell, ref: crates/panoptes-app/src/views/project/mod.rs }
+  questions: [Q-one-click-many-changes]
+
+- id: AC-toggle-scanned-files
+  title: Open or close a repository's file list
+  performedBy: person
+  description: The user opens the "N files" disclosure of a repository shown alone, listing every file its board was
+    built from.
+  parameters:
+  - { name: repository, object: E-repository, cardinality: one, meaning: The repository shown. }
+  edits:
+  - { object: E-page-view, does: changes, what: Its open file lists. }
+  links: []
+  status: as-built
+  source: { kind: code, label: toggle_files, ref: crates/panoptes-app/src/views/project/mod.rs }
+
+- id: AC-press-escape
+  title: Step back
+  performedBy: person
+  description: The user presses Escape. It undoes exactly one thing, the first that applies of - a pending removal,
+    the sidebar filter, the page's search, the detail panel, the other filters, an open file list, a repository
+    shown alone.
+  parameters: []
+  edits:
+  - { object: E-project, does: changes, what: A pending removal is cancelled. }
+  - { object: E-repository-filter, does: changes, what: It is emptied. }
+  - { object: E-page-view, does: changes, what: Its search, filters or file lists are cleared. }
+  - { object: E-detail-selection, does: removes, what: The selection. }
+  links: [L-page-view-repository]
+  status: as-built
+  source: { kind: code, label: escape_step, ref: crates/panoptes-app/src/workspace.rs }
+
+# --- Finding a repository ------------------------------------------------------------------------------------------
+
+- id: AC-filter-repositories
+  title: Filter the sidebar's repositories
+  performedBy: person
+  description: The user types in the sidebar's filter, which Command-P focuses. Clicking a project's All repositories
+    row empties it.
+  parameters:
+  - { name: text, object: E-repository-filter, cardinality: one, meaning: The typed text. }
+  edits:
+  - { object: E-repository-filter, does: changes, what: Its text. }
+  links: []
+  status: as-built
+  source: { kind: code, label: matches_repository, ref: crates/panoptes-app/src/views/sidebar.rs }
+
+# --- The window ----------------------------------------------------------------------------------------------------
+
+- id: AC-follow-appearance
+  title: Follow the system appearance
+  performedBy: system
+  description: When macOS switches between light and dark, Panoptes loads the matching palette and redraws.
+  parameters: []
+  edits:
+  - { object: E-window-look, does: changes, what: Dark or light. }
+  links: []
+  status: as-built
+  source: { kind: code, label: observe_window_appearance, ref: crates/panoptes-app/src/main.rs }
+
+- id: AC-zoom
+  title: Zoom the window
+  performedBy: person
+  description: Scales every size in the window one tenth up or down, between half and double, or back to 1. The code
+    can do it; no key or menu reaches it.
+  parameters:
+  - { name: step, object: E-window-look, cardinality: one, meaning: In, out or reset. }
+  edits:
+  - { object: E-window-look, does: changes, what: Its zoom. }
+  links: []
+  status: as-built
+  source: { kind: code, label: zoom::change, ref: crates/panoptes-app/src/zoom.rs }
+  questions: [Q-zoom-unreachable]

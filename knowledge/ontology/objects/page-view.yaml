@@ -1,0 +1,44 @@
+# Ontology · object type · Page view
+
+id: E-page-view
+title: Page view
+owner: SR-panoptes-memory
+description: How the user is looking at a project's page right now - graph or table, what the search, trigger chips
+  and category keep, and which repositories' file lists are open.
+purpose:
+  status: open
+  question: Q-purpose-of-view-state
+operationalPrinciples:
+- text: If the user narrows a project's page and Panoptes polls, the narrowing stays; if the user shows another
+    project, it starts again from the graph with nothing narrowed.
+  status: as-built
+  basis:
+  - R-page-view-belongs-to-one-project
+- text: If the user picks the push chip, the graph, the table, the counts and the "N of M checks" line all show only
+    checks that run before a push.
+  status: as-built
+  basis:
+  - R-filters-narrow-every-view
+  - R-trigger-chips-keep-any
+identity:
+  key:
+  - project
+  description: One per project page; another project's page clears it.
+properties:
+- name: mode
+  values: [graph, table]
+  meaning: Whether the page draws graphs or tables. Graph when a project is first shown.
+- name: search
+  meaning: The typed text, matched without case.
+- name: triggers kept
+  meaning: The trigger chips that are on; none on keeps every check.
+- name: category kept
+  optional: true
+  meaning: The one category the page is narrowed to, if any.
+- name: open file lists
+  meaning: The repositories whose list of scanned files is open.
+status: as-built
+source:
+  kind: code
+  label: ProjectPageView
+  ref: crates/panoptes-app/src/views/project/mod.rs
