@@ -37,6 +37,26 @@ app with a GPUI UI;
 - Add or update a test with every behaviour change. Test against `fixtures/`
   through `panoptes_fixtures`, never against the user's home folder.
 
+## Knowledge base
+
+[knowledge/](knowledge/) holds what Panoptes is, as facts: the ontology
+(systems, objects, links, actions), each process (actors, paths,
+lifecycles, synchronizations, rules, open questions) and where each
+fact lives in code. Every fact is as-built, specified or open
+([stages](knowledge/stages.yaml)).
+
+- **Read it first.** Before a change, read the process the change
+  touches and the ontology items in its `uses`.
+- **Never invent a fact.** Add as-built facts only from code, with a
+  binding in a realization file. Specified facts cite the owner's
+  decision. Anything else is an open question with no suggested answer.
+  As-built facts are only extended, and a contradiction becomes a
+  question.
+- **Log every use.** Append one entry to
+  [knowledge/usage-log.yaml](knowledge/usage-log.yaml) in the same
+  commit as your work, whether the knowledge base helped or not. Never
+  edit or remove an earlier entry.
+
 ## Dependencies
 
 Follow [the dependency policy](docs/dependencies.md) when adding, updating or
