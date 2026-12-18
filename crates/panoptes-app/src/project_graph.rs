@@ -617,6 +617,14 @@ pub struct OverviewEdge {
     pub to: GraphPoint,
 }
 
+impl OverviewEdge {
+    /// Whether the edge lights up: it belongs to the selected repository or
+    /// leads to the selected category.
+    pub fn lit(&self, repository: Option<&Path>, category: Option<Category>) -> bool {
+        repository.is_some_and(|repo| self.repository == repo) || category == Some(self.category)
+    }
+}
+
 /// The repositories on the left, the categories they use on the right, and
 /// one edge per category a repository has checks in.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -749,6 +757,47 @@ pub struct RepoGraph {
 }
 
 impl RepoGraph {
+    /// Which edges light up when `focus` is selected, one flag per edge in
+    /// `self.edges`' order. A check lights its own edges. A source file or a
+    /// trigger lights the checks it connects to and every edge of those
+    /// checks, so the whole path from file to trigger shows.
+    pub fn lit_edges(&self, focus: &RepoNodeId) -> Vec<bool> {
+        let mut checks: BTreeSet<&RepoNodeId> = BTreeSet::new();
+        if matches!(focus, RepoNodeId::Check(_)) {
+            checks.insert(focus);
+        }
+        for edge in &self.edges {
+            if &edge.from == focus && matches!(edge.to, RepoNodeId::Check(_)) {
+                checks.insert(&edge.to);
+            }
+            if &edge.to == focus && matches!(edge.from, RepoNodeId::Check(_)) {
+                checks.insert(&edge.from);
+            }
+        }
+        self.edges
+            .iter()
+            .map(|edge| {
+                &edge.from == focus
+                    || &edge.to == focus
+                    || checks.contains(&edge.from)
+                    || checks.contains(&edge.to)
+            })
+            .collect()
+    }
+
+    /// The nodes a selection of `focus` keeps lit: `focus` and both ends of
+    /// every edge [`RepoGraph::lit_edges`] lights.
+    pub fn lit_nodes(&self, focus: &RepoNodeId) -> BTreeSet<RepoNodeId> {
+        let mut nodes = BTreeSet::from([focus.clone()]);
+        for (edge, lit) in self.edges.iter().zip(self.lit_edges(focus)) {
+            if lit {
+                nodes.insert(edge.from.clone());
+                nodes.insert(edge.to.clone());
+            }
+        }
+        nodes
+    }
+
     /// Whether `id` is `check` itself or directly connected to it: one of its
     /// source files or one of its triggers. This is selection highlight, not
     /// a claim about how checks depend on each other.
@@ -1544,6 +1593,72 @@ mod tests {
                 .filter(|n| matches!(n.id, RepoNodeId::Trigger(_)))
                 .all(|n| n.area.x == trigger_x)
         );
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_selected_repository_or_category_lights_its_overview_edges() {
+        let boards = vec![panoptes(), folder(PROTOTYPES, None)];
+        let graph = overview_graph(&matrix(&boards, &all()));
+        let edge = &graph.edges[0];
+        assert!(edge.lit(Some(edge.repository.as_path()), None));
+        assert!(edge.lit(None, Some(edge.category)));
+        assert!(!edge.lit(Some(Path::new("/elsewhere")), None));
+        assert!(!edge.lit(None, None));
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_selected_check_lights_only_its_own_edges() {
+        let boards = [panoptes()];
+        let graph = check_graph(
+            Path::new(PANOPTES),
+            boards[0].board.as_ref().unwrap(),
+            &all(),
+        );
+        let check = graph
+            .nodes
+            .iter()
+            .find(|node| matches!(node.id, RepoNodeId::Check(_)))
+            .unwrap()
+            .id
+            .clone();
+        let lit = graph.lit_edges(&check);
+        assert!(lit.iter().any(|&l| l));
+        for (edge, lit) in graph.edges.iter().zip(lit) {
+            assert_eq!(lit, edge.from == check || edge.to == check);
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_selected_source_or_trigger_lights_the_path_through_its_checks() {
+        let boards = [panoptes()];
+        let graph = check_graph(
+            Path::new(PANOPTES),
+            boards[0].board.as_ref().unwrap(),
+            &all(),
+        );
+        for focus in graph
+            .nodes
+            .iter()
+            .map(|node| &node.id)
+            .filter(|id| !matches!(id, RepoNodeId::Check(_)))
+        {
+            let lit = graph.lit_edges(focus);
+            let nodes = graph.lit_nodes(focus);
+            // Every edge that touches the focus is lit.
+            for (edge, &l) in graph.edges.iter().zip(&lit) {
+                if &edge.from == focus || &edge.to == focus {
+                    assert!(l, "an edge of {focus:?} stayed dark");
+                }
+            }
+            // Every check it reaches lights all of its own edges too.
+            for (edge, &l) in graph.edges.iter().zip(&lit) {
+                let through_check = [&edge.from, &edge.to]
+                    .into_iter()
+                    .any(|end| matches!(end, RepoNodeId::Check(_)) && nodes.contains(end));
+                assert_eq!(l, through_check, "{focus:?}: {edge:?}");
+            }
+            assert!(nodes.contains(focus));
+        }
     }
 
     #[::core::prelude::v1::test]
