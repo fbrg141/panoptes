@@ -1,0 +1,29 @@
+# Knowledge · usage log
+# Append-only. Every agent that reads or changes this knowledge base adds one entry at the end, in the same commit
+# as its work. Entries are never edited or removed. It records how the knowledge base is used; it holds no facts.
+#
+# Fields:
+#   at:       when, as an ISO 8601 date and time with its offset
+#   by:       who read it: the agent and its thread, session or pull request
+#   task:     the work, in one sentence of plain language
+#   read:     the ids it read (a process id stands for everything in its uses)
+#   why:      what it needed them for
+#   raised:   Q- questions it added, or []
+#   answered: Q- questions it turned into specified facts, with the owner's source, or []
+#   changed:  ids it added or changed, or []
+#   drift:    where code and the knowledge base disagreed, or []
+#   helped:   yes, partly or no, and one line on what was missing
+
+entries:
+- at: 2026-12-18T15:30:00+00:00
+  by: Claude, thread "Draft the Panoptes concept inventory", PR 390
+  task: Create the knowledge base for the watch-a-project process from the code at d20f43d.
+  read: [watch-a-project]
+  why: Writing it.
+  raised: [Q-purpose-of-folder-and-source, Q-agents-told-as-trigger, Q-folder-or-repository-naming,
+    Q-nested-repositories, Q-new-check-files-unnoticed, Q-unreadable-source, Q-check-identity,
+    Q-one-click-many-changes, Q-rename-project, Q-board-summary-questions]
+  answered: []
+  changed: [watch-a-project]
+  drift: []
+  helped: no, it did not exist yet.

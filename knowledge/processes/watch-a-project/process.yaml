@@ -1,0 +1,622 @@
+# Process · Watch a project
+# From the user naming the folders their agents work in, to seeing every check those repositories run on themselves
+# and keeping that picture current, until the user stops watching.
+
+id: watch-a-project
+title: Watch a project
+
+trigger:
+  text: The user creates a project from one or more folders.
+  status: as-built
+  source: { kind: code, label: The new-project view, ref: crates/panoptes-app/src/views/new_project.rs }
+
+end:
+  text: The user removes the project. Panoptes forgets it and the boards no other project needs, and its folders are
+    left as they are.
+  status: as-built
+  source: { kind: code, label: Action::RemoveProject, ref: crates/panoptes-app/src/state.rs }
+
+uses:
+  systems: [SR-file-system, SR-repository-files, SR-project-store, SR-panoptes-memory]
+  objects: [E-project, E-folder, E-repository, E-check-board, E-check, E-check-source]
+  links: [L-project-folder, L-folder-repository, L-folder-child, L-repository-board, L-board-check, L-check-source]
+  actions: [AC-create-project, AC-ask-remove-project, AC-cancel-remove-project, AC-remove-project, AC-rename-project,
+    AC-select-project, AC-select-repository, AC-toggle-folder, AC-poll, AC-find-repositories, AC-build-board]
+
+# --- Actors and boundary -------------------------------------------------------------------------------------------
+
+actors:
+- id: A-user
+  title: The user
+  description: The one person using Panoptes on their Mac, watching the repositories their agents work in.
+  permissions: [P-manage-projects, P-browse]
+  status: as-built
+  source: { kind: code, label: Action, ref: crates/panoptes-app/src/state.rs }
+- id: A-panoptes
+  title: Panoptes
+  description: The app itself, polling on its own.
+  permissions: [P-read-repositories, P-save-projects]
+  status: as-built
+  source: { kind: code, label: Backend, ref: crates/panoptes-app/src/backend.rs }
+
+permissions:
+- id: P-manage-projects
+  title: Manage projects
+  description: Create, rename and remove the user's projects.
+  status: as-built
+  source: { kind: code, label: Action, ref: crates/panoptes-app/src/state.rs }
+- id: P-browse
+  title: Browse
+  description: Choose what the window shows; changes nothing outside Panoptes.
+  status: as-built
+  source: { kind: code, label: Action, ref: crates/panoptes-app/src/state.rs }
+- id: P-read-repositories
+  title: Read folders and repositories
+  description: Read the user's folders and the repositories' files; never write to them and never start a process.
+  status: as-built
+  source: { kind: code, label: The read-only check, ref: scripts/check-readonly.sh }
+- id: P-save-projects
+  title: Save projects
+  description: Write Panoptes' own project file, and nothing else.
+  status: as-built
+  source: { kind: code, label: The project store, ref: crates/panoptes-core/src/store.rs }
+
+capabilities:
+- id: C-manage-projects
+  title: Manage projects
+  actors: [A-user]
+  requires: [P-manage-projects]
+  actions: [AC-create-project, AC-ask-remove-project, AC-cancel-remove-project, AC-remove-project, AC-rename-project]
+  status: as-built
+  source: { kind: code, label: State::apply, ref: crates/panoptes-app/src/store.rs }
+- id: C-browse
+  title: Browse
+  actors: [A-user]
+  requires: [P-browse]
+  actions: [AC-select-project, AC-select-repository, AC-toggle-folder]
+  status: as-built
+  source: { kind: code, label: State::apply, ref: crates/panoptes-app/src/store.rs }
+- id: C-watch
+  title: Watch
+  actors: [A-panoptes]
+  requires: [P-read-repositories, P-save-projects]
+  actions: [AC-poll, AC-find-repositories, AC-build-board]
+  status: as-built
+  source: { kind: code, label: Poller, ref: crates/panoptes-app/src/backend.rs }
+
+views:
+- id: V-new-project
+  title: New project
+  actor: A-user
+  shows: The folders picked so far, each checked or not, and the name the project will get.
+  actions: [AC-create-project]
+  status: as-built
+  source: { kind: code, label: The new-project view, ref: crates/panoptes-app/src/views/new_project.rs }
+- id: V-sidebar
+  title: Sidebar
+  actor: A-user
+  shows: Every project with its folder count, an All repositories row, the repositories inside it and a Folders
+    disclosure with its folder tree. A filter narrows every project to the repositories that match.
+  actions: [AC-select-project, AC-select-repository, AC-toggle-folder]
+  status: as-built
+  source: { kind: code, label: The sidebar, ref: crates/panoptes-app/src/views/sidebar.rs }
+- id: V-project-page
+  title: Project page
+  actor: A-user
+  shows: The project's name and folder and repository counts; every repository as a graph of repositories and
+    categories or as a table of repositories by category, where a cell is a count, a dash when absent, or a question
+    mark when not scanned; a search, trigger chips and a category that narrow every view and say how many checks
+    are left.
+  actions: [AC-select-repository, AC-ask-remove-project, AC-cancel-remove-project, AC-remove-project]
+  status: as-built
+  source: { kind: code, label: The project page, ref: crates/panoptes-app/src/views/project/mod.rs }
+- id: V-repository-board
+  title: One repository
+  actor: A-user
+  shows: One repository's checks as three lanes of sources, checks and triggers, or as columns by category; how many
+    checks it has, how many run before a push and in CI, how many only by hand, and the files that were scanned.
+  actions: [AC-select-project]
+  status: as-built
+  source: { kind: code, label: The repository graph, ref: crates/panoptes-app/src/project_graph.rs }
+- id: V-detail
+  title: Detail
+  actor: A-user
+  shows: What the selected check, source, trigger, category or repository holds; for a check, its command, what it
+    does and every source with its note. It says when the filters hide the selection.
+  actions: []
+  status: as-built
+  source: { kind: code, label: The detail panel, ref: crates/panoptes-app/src/views/project/detail.rs }
+
+# --- Paths ---------------------------------------------------------------------------------------------------------
+
+paths:
+- id: PA-start-watching
+  title: Start watching
+  status: as-built
+  source: { kind: code, label: a_project_from_two_folders_shows_trees_and_the_board, ref: crates/panoptes-app/src/workspace.rs }
+  steps:
+  - { view: V-new-project, text: The user picks folders and names the project. }
+  - { action: AC-create-project, text: The user creates it. }
+  - { sync: S-command-polls-at-once, text: Panoptes polls at once. }
+  - { sync: S-poll-finds-repositories, text: It finds the repositories in the project's folders. }
+  - { sync: S-new-repository-gets-board, text: Each repository without a board gets one. }
+  - { sync: S-created-project-is-shown, text: The new project is shown and a toast says it was created. }
+  - { view: V-project-page, text: The user sees every repository's checks. }
+
+- id: PA-stay-in-sync
+  title: Stay in sync
+  status: as-built
+  source: { kind: code, label: Poller::poll, ref: crates/panoptes-app/src/backend.rs }
+  steps:
+  - { action: AC-poll, text: Every two seconds Panoptes polls. }
+  - { sync: S-changed-file-rebuilds-board, text: A board whose scanned files changed is built again. }
+  - { sync: S-lost-repository-drops-board, text: A board no project needs is dropped. }
+  - { view: V-project-page, text: The page shows the new boards and keeps its own search, filters and selection. }
+
+- id: PA-look-closer
+  title: Look closer at one repository
+  status: as-built
+  source: { kind: code, label: The project page, ref: crates/panoptes-app/src/views/project/mod.rs }
+  steps:
+  - { action: AC-select-repository, text: The user picks a repository. }
+  - { view: V-repository-board, text: The page shows only its checks. }
+  - { view: V-detail, text: The user selects a check, source or trigger and reads its detail. }
+  - { action: AC-select-project, text: All repositories, or Escape, goes back to every repository. }
+
+- id: PA-stop-watching
+  title: Stop watching
+  status: as-built
+  source: { kind: code, label: a_removed_project_is_toasted_and_the_next_one_shown, ref: crates/panoptes-app/src/store.rs }
+  steps:
+  - { action: AC-ask-remove-project, text: The user asks to remove the project. }
+  - { action: AC-remove-project, text: The user confirms. }
+  - { sync: S-command-polls-at-once, text: Panoptes polls at once. }
+  - { sync: S-lost-repository-drops-board, text: Boards no other project needs are dropped. }
+  - { sync: S-shown-project-gone-shows-first, text: The first remaining project, or the welcome screen, is shown. }
+  - { sync: S-removed-project-is-toasted, text: A toast says it was removed. }
+
+# --- Lifecycles ----------------------------------------------------------------------------------------------------
+
+lifecycles:
+- id: LC-project
+  title: A project's life
+  entity: E-project
+  status: as-built
+  source: { kind: code, label: State::apply, ProjectStore, ref: crates/panoptes-app/src/store.rs }
+  states:
+  - { name: Saved, meaning: The project is saved and shown in the sidebar. }
+  - { name: Awaiting removal, meaning: The user asked to remove it and has not confirmed or cancelled. }
+  transitions:
+  - id: create
+    kind: create
+    from: null
+    to: Saved
+    action: AC-create-project
+    by: A-user
+    capability: C-manage-projects
+    when: The user creates a project in the new-project view.
+    guards:
+    - { rule: At least one folder is checked., ref: R-project-needs-folder }
+    - { rule: The name is not blank., ref: R-project-name-not-blank }
+    - { rule: The project file could be read when Panoptes started., ref: R-unreadable-store-is-not-overwritten }
+    effects:
+    - The project is written to the project file at once, with a new id.
+    - S-created-project-is-shown
+  - id: rename
+    kind: transition
+    from: Saved
+    to: Saved
+    action: AC-rename-project
+    by: A-user
+    capability: C-manage-projects
+    when: Only the project store can do it; nothing in the app asks for it.
+    guards:
+    - { rule: The name is not blank., ref: R-project-name-not-blank }
+    - { rule: The project file could be read when Panoptes started., ref: R-unreadable-store-is-not-overwritten }
+    effects:
+    - The new name is written to the project file at once.
+  - id: ask-remove
+    kind: transition
+    from: Saved
+    to: Awaiting removal
+    action: AC-ask-remove-project
+    by: A-user
+    capability: C-manage-projects
+    when: The user asks to remove the project on its page.
+    guards: []
+    effects:
+    - The page asks the user to confirm.
+  - id: cancel-remove
+    kind: transition
+    from: Awaiting removal
+    to: Saved
+    action: AC-cancel-remove-project
+    by: A-user
+    capability: C-manage-projects
+    when: The user cancels, presses Escape, or does anything else but open or close a folder in the tree.
+    guards: []
+    effects: []
+  - id: remove
+    kind: remove
+    from: Awaiting removal
+    to: null
+    action: AC-remove-project
+    by: A-user
+    capability: C-manage-projects
+    when: The user confirms.
+    guards:
+    - { rule: The project file could be read when Panoptes started., ref: R-unreadable-store-is-not-overwritten }
+    effects:
+    - The project is removed from the project file at once.
+    - R-removing-leaves-folders
+    - S-removed-project-is-toasted
+
+- id: LC-check-board
+  title: A repository's board
+  entity: E-check-board
+  status: as-built
+  source: { kind: code, label: Poller::poll, ref: crates/panoptes-app/src/backend.rs }
+  states:
+  - { name: Built, meaning: The board was built and its scanned files have not changed since. }
+  transitions:
+  - id: build
+    kind: create
+    from: null
+    to: Built
+    action: AC-build-board
+    by: A-panoptes
+    capability: C-watch
+    when: A poll finds a repository in a project that has no board.
+    guards: []
+    effects:
+    - The repository reads as scanned.
+  - id: rebuild
+    kind: transition
+    from: Built
+    to: Built
+    action: AC-build-board
+    by: A-panoptes
+    capability: C-watch
+    when: A poll finds that a scanned file's modification time changed, or that it is gone.
+    guards:
+    - { rule: Only the files the board was built from are compared., ref: Q-new-check-files-unnoticed }
+    effects:
+    - The board is replaced; the page keeps its own search, filters and selection.
+  - id: drop
+    kind: remove
+    from: Built
+    to: null
+    action: AC-poll
+    by: A-panoptes
+    capability: C-watch
+    when: A poll finds that no project holds the repository any more.
+    guards: []
+    effects:
+    - The repository's board leaves the next snapshot.
+
+# --- Synchronizations ----------------------------------------------------------------------------------------------
+
+synchronizations:
+- id: S-command-polls-at-once
+  title: A command is answered by a poll
+  when: { actions: [AC-create-project, AC-remove-project], text: The user creates or removes a project. }
+  then:
+  - { action: AC-poll, text: Panoptes polls at once and sends the result with the command's outcome. }
+  from: A-user
+  to: A-panoptes
+  status: as-built
+  source: { kind: code, label: work, ref: crates/panoptes-app/src/backend.rs }
+
+- id: S-poll-finds-repositories
+  title: A poll finds every project's repositories
+  when: { action: AC-poll, text: Panoptes polls. }
+  then:
+  - { action: AC-find-repositories, text: It finds the repositories of every project, without repeats. }
+  from: A-panoptes
+  to: A-panoptes
+  status: as-built
+  source: { kind: code, label: repos, ref: crates/panoptes-app/src/backend.rs }
+
+- id: S-new-repository-gets-board
+  title: A new repository gets a board
+  when: { action: AC-find-repositories, text: A repository is found that has no board. }
+  then:
+  - { move: LC-check-board.build, text: Its board is built. }
+  from: A-panoptes
+  to: A-panoptes
+  status: as-built
+  source: { kind: code, label: Poller::poll, ref: crates/panoptes-app/src/backend.rs }
+
+- id: S-changed-file-rebuilds-board
+  title: A changed file rebuilds its board
+  when: { action: AC-poll, text: A file a board was built from changed or is gone. }
+  then:
+  - { move: LC-check-board.rebuild, text: The board is built again. }
+  from: A-panoptes
+  to: A-panoptes
+  status: as-built
+  source: { kind: code, label: Poller::poll, ref: crates/panoptes-app/src/backend.rs }
+  questions: [Q-new-check-files-unnoticed]
+
+- id: S-lost-repository-drops-board
+  title: A repository no project holds loses its board
+  when: { action: AC-poll, text: No project holds a repository that has a board. }
+  then:
+  - { move: LC-check-board.drop, text: Its board is dropped. }
+  from: A-panoptes
+  to: A-panoptes
+  status: as-built
+  source: { kind: code, label: Poller::poll, ref: crates/panoptes-app/src/backend.rs }
+
+- id: S-created-project-is-shown
+  title: A created project is shown
+  when: { action: AC-create-project, text: The project was created. }
+  then:
+  - { action: AC-select-project, text: The new project's page is shown, with every repository. }
+  - { effect: 'A toast says "Created <name>"; if creating failed, it says why.' }
+  from: A-panoptes
+  to: A-user
+  status: as-built
+  source: { kind: code, label: State::receive, ref: crates/panoptes-app/src/store.rs }
+
+- id: S-removed-project-is-toasted
+  title: A removed project is toasted
+  when: { action: AC-remove-project, text: The project was removed. }
+  then:
+  - { effect: 'A toast says "Removed <name>"; if removing failed, it says why.' }
+  from: A-panoptes
+  to: A-user
+  status: as-built
+  source: { kind: code, label: State::receive, ref: crates/panoptes-app/src/store.rs }
+
+- id: S-shown-project-gone-shows-first
+  title: When the shown project is gone, the first one is shown
+  when: { action: AC-poll, text: The project on show is no longer among the projects. }
+  then:
+  - { action: AC-select-project, text: The first remaining project is shown, or the welcome screen when none is left. }
+  from: A-panoptes
+  to: A-user
+  status: as-built
+  source: { kind: code, label: State::receive, ref: crates/panoptes-app/src/store.rs }
+
+- id: S-launch-shows-first-project
+  title: At launch the first project is shown
+  when: { action: AC-poll, text: The welcome screen is on show and projects exist. }
+  then:
+  - { action: AC-select-project, text: The first project is shown. }
+  from: A-panoptes
+  to: A-user
+  status: as-built
+  source: { kind: code, label: first_selection, ref: crates/panoptes-app/src/workspace.rs }
+
+- id: S-other-action-cancels-removal
+  title: Any other action cancels a pending removal
+  when:
+    actions: [AC-create-project, AC-select-project, AC-select-repository, AC-ask-remove-project]
+    text: The user does anything but confirm or open and close a folder while a removal waits.
+  then:
+  - { move: LC-project.cancel-remove, text: The confirmation goes away. }
+  from: A-user
+  to: A-user
+  status: as-built
+  source: { kind: code, label: State::apply, ref: crates/panoptes-app/src/store.rs }
+
+# --- Invariants ----------------------------------------------------------------------------------------------------
+
+rules:
+- id: R-panoptes-only-reads
+  title: Panoptes only reads
+  text: Panoptes starts no process and writes no file except its own project file.
+  scope: [SR-file-system, SR-repository-files, SR-project-store]
+  status: as-built
+  source: { kind: code, label: The read-only check, ref: scripts/check-readonly.sh }
+
+- id: R-checks-are-never-run
+  title: Checks are never run
+  text: Panoptes shows what each repository has set up, never runs a check and never shows a result.
+  scope: [E-check, E-check-board]
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: Read, do not drive: the watchroom (2026-12-08)'
+    ref: docs/decisions.md#read-do-not-drive-the-watchroom
+
+- id: R-optic-never-says-passed
+  title: The status mark never says a check passed
+  text: A repository's status mark says only whether it was scanned.
+  scope: [E-repository, E-check-board]
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: The lean mono look (2026-12-18)'
+    ref: docs/decisions.md#the-lean-mono-look
+  questions: [Q-unreadable-source]
+
+- id: R-removing-leaves-folders
+  title: Removing a project leaves its folders
+  text: Removing a project changes only the project file; its folders and repositories are left as they are.
+  scope: [E-project, E-folder]
+  status: as-built
+  source: { kind: code, label: Action::RemoveProject, ref: crates/panoptes-app/src/state.rs }
+
+- id: R-project-needs-folder
+  title: A project has at least one folder
+  text: A project can be created only once at least one folder is checked.
+  scope: [E-project]
+  status: as-built
+  source: { kind: code, label: project_name, ref: crates/panoptes-app/src/views/new_project.rs }
+
+- id: R-project-name-not-blank
+  title: A project's name is never blank
+  text: A name is trimmed, and a blank one is refused.
+  scope: [E-project]
+  status: as-built
+  source: { kind: code, label: clean_name, ref: crates/panoptes-core/src/store.rs }
+
+- id: R-project-ids-unique
+  title: Project ids are unique
+  text: Every project gets an id no other project has, even when two are created in the same millisecond.
+  scope: [E-project]
+  status: as-built
+  source: { kind: code, label: unique_id, ref: crates/panoptes-core/src/store.rs }
+
+- id: R-project-store-writes-atomically
+  title: The project file is written whole or not at all
+  text: Every change is saved at once to a temporary file that then replaces the project file.
+  scope: [SR-project-store]
+  status: as-built
+  source: { kind: code, label: save, ref: crates/panoptes-core/src/store.rs }
+
+- id: R-unreadable-store-is-not-overwritten
+  title: An unreadable project file is never overwritten
+  text: A corrupt project file is moved aside to a backup and Panoptes starts with no projects; a file that cannot
+    be read at all blocks every change.
+  scope: [SR-project-store]
+  status: as-built
+  source: { kind: code, label: ProjectStore::open, commit, ref: crates/panoptes-core/src/store.rs }
+
+- id: R-repository-depth
+  title: A repository is a project folder or directly inside one
+  text: Only a project folder that is a git repository, or a direct child directory of one that is, counts as the
+    project's repository.
+  scope: [E-repository, E-folder]
+  status: as-built
+  source: { kind: code, label: repositories, ref: crates/panoptes-core/src/counts.rs }
+  questions: [Q-nested-repositories]
+
+- id: R-folder-tree-listing
+  title: The folder tree lists directories only
+  text: A folder lists its child directories by name, keeping dot-folders except .git, skipping node_modules and
+    target, following links that resolve to a directory, at most two hundred.
+  scope: [E-folder]
+  status: as-built
+  source: { kind: code, label: children, ref: crates/panoptes-core/src/tree.rs }
+
+- id: R-one-check-per-command
+  title: One check per command
+  text: Every sighting of the same normalized command in a repository, after script calls are followed and package
+    aliases resolved, is one check carrying all their triggers and sources.
+  scope: [E-check, E-check-board]
+  status: as-built
+  source: { kind: code, label: build_board, ref: crates/panoptes-core/src/checks/board.rs }
+  questions: [Q-check-identity]
+
+- id: R-by-hand-only-when-not-automated
+  title: By hand means nothing runs it
+  text: A check carries the by-hand trigger exactly when it carries none of commit, push, CI or scheduled.
+  scope: [E-check]
+  status: as-built
+  source: { kind: code, label: make_check, ref: crates/panoptes-core/src/checks/board.rs }
+  questions: [Q-agents-told-as-trigger]
+
+- id: R-board-columns-in-category-order
+  title: A board's columns follow the category order
+  text: Columns come in the order style, types, tests, build, security, history, runtime, and an empty one is left
+    out.
+  scope: [E-check-board]
+  status: as-built
+  source: { kind: code, label: build_board, ref: crates/panoptes-core/src/checks/board.rs }
+
+- id: R-board-counts-match
+  title: A board's counts match its checks
+  text: The total is the number of checks, and the before-push-and-in-CI and only-by-hand counts are the checks
+    carrying those triggers.
+  scope: [E-check-board]
+  status: as-built
+  source: { kind: code, label: summarize, ref: crates/panoptes-core/src/checks/board.rs }
+  questions: [Q-board-summary-questions]
+
+- id: R-unscanned-is-not-empty
+  title: Not scanned is not the same as no checks
+  text: A repository without a board reads as not scanned; one with an empty board reads as having no checks.
+  scope: [E-repository, E-check-board]
+  status: as-built
+  source: { kind: code, label: FolderBoard, ref: crates/panoptes-app/src/state.rs }
+  questions: [Q-unreadable-source]
+
+# --- Open questions ------------------------------------------------------------------------------------------------
+
+questions:
+- id: Q-purpose-of-folder-and-source
+  title: What folders and sources are for
+  question: What is the purpose of a folder, as distinct from a repository, and of a source, as distinct from a
+    check?
+  about: [E-folder, E-check-source]
+  why: No decision states either purpose; the code only says what they hold.
+  status: needs-decision
+
+- id: Q-agents-told-as-trigger
+  title: Is "agents told" a trigger?
+  question: Is an agent instruction file telling agents to run a command a trigger of that check, like a hook or CI?
+  about: [E-check, R-by-hand-only-when-not-automated]
+  why: The triggers mix when a check runs (commit, push, CI, scheduled), that nothing runs it (by hand) and who is
+    told to run it (agents told). A check that only an instruction file mentions carries both by hand and agents
+    told.
+  status: needs-decision
+
+- id: Q-folder-or-repository-naming
+  title: Folder or repository
+  question: Where the code says folder but holds a repository, which name is meant?
+  about: [E-folder, E-repository]
+  why: The page's board list calls each repository a folder, the page's search takes a repository as a folder, and
+    the sidebar keeps repositories in the folder tree's type, while a project's folders and its repositories are
+    different things.
+  status: needs-decision
+
+- id: Q-nested-repositories
+  title: Repositories deeper than one level
+  question: Should a git repository more than one level inside a project folder count as the project's repository?
+  about: [R-repository-depth, E-folder, E-repository]
+  why: The folder tree marks a git repository at any depth, but only a project folder or its direct child gets a
+    board, so a deeper repository shows a git badge and no checks.
+  status: needs-decision
+
+- id: Q-new-check-files-unnoticed
+  title: New files that hold checks
+  question: Should a board be rebuilt when a file that could hold checks appears, not only when a file it was built
+    from changes?
+  about: [LC-check-board, S-changed-file-rebuilds-board, E-check-board]
+  why: A board compares only the files it found a check in. A new workflow, a new agent instruction file, or any
+    check added to a repository whose board was empty is not seen until another of those files changes or Panoptes
+    restarts.
+  status: needs-decision
+
+- id: Q-unreadable-source
+  title: A file that could not be read
+  question: Should the user be told when a file that sets up checks could not be read or followed?
+  about: [E-check-board, R-unscanned-is-not-empty, R-optic-never-says-passed]
+  why: An unreadable file, or a script too complex to follow, gives nothing, so it looks the same as a repository
+    with no such checks. The status mark has states for running, waiting and failed that the watch never uses.
+  status: needs-decision
+
+- id: Q-check-identity
+  title: What makes two checks the same
+  question: Is a check one distinct command, or one tool however it is called?
+  about: [E-check, R-one-check-per-command]
+  why: The same tool with different flags is two checks with the same name, and the same command in two
+    repositories is two checks.
+  status: needs-decision
+
+- id: Q-one-click-many-changes
+  title: One click, several changes
+  question: Should picking a category or a table cell change the selection, the filters and the shown repository
+    together?
+  about: [AC-select-repository, V-project-page, V-detail]
+  why: Picking a category both narrows the page to it and selects it for the detail panel; a table cell also shows
+    its repository. One click changes up to three things kept in two places.
+  status: needs-decision
+
+- id: Q-rename-project
+  title: Renaming a project
+  question: Should the user be able to rename a project?
+  about: [AC-rename-project, LC-project]
+  why: The project store can rename a project and is tested, but nothing in the app lets the user ask for it.
+  status: needs-decision
+
+- id: Q-board-summary-questions
+  title: The board's counts
+  question: Which counts should a board answer about how a repository checks itself?
+  about: [E-check-board, R-board-counts-match, V-repository-board]
+  why: The board counts checks run both before a push and in CI and checks only run by hand, and the table counts
+    checks run in CI. These are fixed in the frozen contract and no decision chose them.
+  status: needs-decision

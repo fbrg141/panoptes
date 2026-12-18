@@ -1,0 +1,36 @@
+# Ontology · object type · Repository
+
+id: E-repository
+title: Repository
+owner: SR-file-system
+description: A git repository inside a project's folders, whose checks Panoptes reads.
+purpose:
+  text: Be the unit whose own checks Panoptes reads and shows.
+  status: specified
+  source:
+    kind: designer
+    label: 'Decision: Read, do not drive: the watchroom (2026-12-08)'
+    ref: docs/decisions.md#read-do-not-drive-the-watchroom
+operationalPrinciples:
+- text: If a git repository is a project folder or sits directly inside one, then within one poll it is listed in
+    the sidebar and gets a check board.
+  status: as-built
+  basis:
+  - R-repository-depth
+  - S-poll-finds-repositories
+  - S-new-repository-gets-board
+identity:
+  key:
+  - path
+  description: Its path on the disk. The same repository in two projects is one repository with one board.
+properties:
+- name: name
+  meaning: Its path relative to the project folder, or the folder's own name when the folder is the repository.
+- name: selected
+  optional: true
+  meaning: Whether the project page is narrowed to it. Not saved.
+status: as-built
+source:
+  kind: code
+  label: Repository discovery
+  ref: crates/panoptes-core/src/counts.rs

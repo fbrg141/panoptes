@@ -1,0 +1,151 @@
+# Ontology · realization · where the ontology lives in code
+# A binding is repo / path / symbol; the symbol is a string that appears in that file at the snapshot commit.
+
+snapshot:
+  repo: fbrg141/panoptes
+  commit: d20f43da06ea892a9b3487dbd598338c22668adb
+  branch: main
+  read: 2026-12-18
+
+repos:
+  panoptes: fbrg141/panoptes
+
+systems:
+- system: SR-file-system
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/tree.rs, symbol: pub fn children }
+  - { repo: panoptes, path: crates/panoptes-core/src/counts.rs, symbol: fn is_git }
+- system: SR-repository-files
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/mod.rs, symbol: pub fn scan_repo }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/hooks.rs, symbol: pub struct GitHooks }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/ci.rs, symbol: pub struct CiWorkflows }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/agents.rs, symbol: pub struct AgentDocs }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/manifests.rs, symbol: pub struct ManualChecks }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/scripts.rs, symbol: pub struct ShellScripts }
+- system: SR-project-store
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub struct ProjectStore }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub fn default_path }
+- system: SR-panoptes-memory
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: pub struct Poller }
+  - { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: pub struct State }
+
+objects:
+- entity: E-project
+  class: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub struct Project }
+  properties:
+    project id: id
+    name: name
+    folders: folders
+    created at: created_at
+  members:
+  - property: removal confirmation
+    binding: { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: 'pub confirm_remove: Option<ProjectId>' }
+- entity: E-folder
+  class: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub struct TreeNode }
+  properties:
+    path: path
+    name: name
+    is a git repository: is_git
+    has children: has_children
+  members:
+  - property: expanded
+    binding: { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: 'pub expanded: BTreeSet<PathBuf>' }
+- entity: E-repository
+  class: { repo: panoptes, path: crates/panoptes-core/src/counts.rs, symbol: pub fn repositories }
+  note: A repository has no type of its own; it is a path found by this function.
+  members:
+  - property: name
+    binding: { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: fn repository_nodes }
+  - property: selected
+    binding: { repo: panoptes, path: crates/panoptes-app/src/store.rs, symbol: 'pub selected_repo: Option<PathBuf>' }
+- entity: E-check-board
+  class: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub struct CheckBoard }
+  properties:
+    repository: repo
+    columns: columns
+    total: summary.total
+    before push and in CI: summary.push_and_ci
+    only by hand: summary.by_hand_only
+    scanned files: scanned
+- entity: E-check
+  class: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub struct Check }
+  properties:
+    command: command
+    name: name
+    what: what
+    category: category
+    triggers: triggers
+  members:
+  - property: category
+    binding: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub enum Category }
+  - property: triggers
+    binding: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub enum Trigger }
+  - property: command
+    binding: { repo: panoptes, path: crates/panoptes-core/src/checks/mod.rs, symbol: pub fn normalize_command }
+- entity: E-check-source
+  class: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: pub struct SourceRef }
+  properties:
+    file: file
+    line: line
+    note: note
+
+links:
+- link: L-project-folder
+  member: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: 'pub folders: Vec<PathBuf>' }
+- link: L-folder-repository
+  member: { repo: panoptes, path: crates/panoptes-core/src/counts.rs, symbol: pub fn repositories }
+- link: L-folder-child
+  member: { repo: panoptes, path: crates/panoptes-core/src/tree.rs, symbol: pub fn children }
+- link: L-repository-board
+  member: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: 'pub boards: BTreeMap<PathBuf, CheckBoard>' }
+- link: L-board-check
+  member: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: 'pub columns: Vec<(Category, Vec<Check>)>' }
+- link: L-check-source
+  member: { repo: panoptes, path: crates/panoptes-core/src/model.rs, symbol: 'pub sources: Vec<SourceRef>' }
+
+actions:
+- action: AC-create-project
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: CreateProject }
+  - { repo: panoptes, path: crates/panoptes-app/src/views/new_project.rs, symbol: pub fn project_name }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub fn add }
+- action: AC-ask-remove-project
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: AskRemoveProject }
+- action: AC-cancel-remove-project
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: CancelRemoveProject }
+- action: AC-remove-project
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: RemoveProject(ProjectId) }
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub fn remove }
+- action: AC-rename-project
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/store.rs, symbol: pub fn rename }
+- action: AC-select-project
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: SelectProject(ProjectId) }
+- action: AC-select-repository
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: SelectRepository }
+- action: AC-toggle-folder
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/state.rs, symbol: ToggleTree(PathBuf) }
+- action: AC-poll
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-app/src/backend.rs, symbol: pub fn poll }
+  - { repo: panoptes, path: crates/panoptes-app/src/workspace.rs, symbol: pub const POLL_EVERY }
+- action: AC-find-repositories
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/counts.rs, symbol: pub fn repositories }
+- action: AC-build-board
+  bindings:
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/mod.rs, symbol: pub fn scan_repo }
+  - { repo: panoptes, path: crates/panoptes-core/src/checks/board.rs, symbol: pub fn build_board }
+
+notBuilt:
+- item: AC-rename-project
+  note: The project store can rename a project, but no action in the app reaches it (see Q-rename-project).
